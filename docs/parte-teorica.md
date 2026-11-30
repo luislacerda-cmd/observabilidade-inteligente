@@ -2,7 +2,7 @@
 
 **Aluno(a):** [NOME COMPLETO] · **RA:** [RA] · **Curso:** [CURSO]
 **Disciplina:** Métricas e Monitoramento de Aplicações Low Code · **Instituição:** UniFECAF · **Data:** novembro de 2026
-**Repositório:** [LINK DO GITHUB] · **Vídeo:** [LINK DO VÍDEO]
+**Repositório:** https://github.com/luislacerda-cmd/observabilidade-inteligente · **Vídeo:** [LINK DO VÍDEO]
 
 ## 1. Contextualização do desafio
 
