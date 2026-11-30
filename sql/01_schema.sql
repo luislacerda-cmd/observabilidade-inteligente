@@ -181,3 +181,12 @@ alter table aprovacoes enable row level security;
 revoke all on function match_documents(vector, int, jsonb) from anon, authenticated;
 revoke all on function fn_resumo_indicadores(int) from anon, authenticated;
 revoke all on vw_indicadores_diarios, vw_falhas_recorrentes from anon, authenticated;
+
+-- Acesso explícito para o service_role (usado pelo nó Supabase Vector Store do n8n via Data API).
+-- Necessário quando o projeto é criado sem "Grant API access to new tables automatically".
+grant usage on schema public to service_role;
+grant select, insert, update, delete on documents, incidentes, execucoes, aprovacoes to service_role;
+grant usage, select on all sequences in schema public to service_role;
+grant execute on function match_documents(vector, int, jsonb) to service_role;
+grant execute on function fn_resumo_indicadores(int) to service_role;
+grant select on vw_indicadores_diarios, vw_falhas_recorrentes to service_role;
