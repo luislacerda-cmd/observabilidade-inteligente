@@ -12,7 +12,7 @@ Script [`ferramentas/validar_workflows.js`](../../ferramentas/validar_workflows.
 - se há parâmetros obrigatórios faltando;
 - se os valores de lista são válidos.
 
-Resultado: **108 nós verificados, 0 problemas.**
+Resultado: **109 nós verificados, 0 problemas** (revalidado em 30/11/2026, já com a ferramenta MCP `perfil_de_uso`).
 
 ## 3. Editor do n8n
 Os 6 workflows foram abertos no editor. Com credenciais de teste (valores falsos) ligadas aos nós, **nenhum nó mostrou aviso** de configuração.
