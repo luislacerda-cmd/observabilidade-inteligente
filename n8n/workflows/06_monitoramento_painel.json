@@ -1,0 +1,630 @@
+{
+  "name": "06 - Monitoramento, alertas e painel",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 06 · Monitoramento do próprio fluxo\n1. **Error Trigger**: qualquer falha nos workflows 01-05 vira registro em `execucoes`, incidente `falha_integracao` (deduplicado) e alerta. Configure este workflow como *Error workflow* nos outros.\n2. **Vigia de heartbeat** (10 min): sem sinal do Monitor da Academia há 30 min → incidente crítico `sem_heartbeat`.\n3. **Resumo diário** (8h): IA escreve um boletim a partir dos indicadores.\n4. **Painel web** `/webhook/painel` (senha): indicadores, falhas recorrentes, incidentes e últimas execuções.",
+        "width": 640,
+        "height": 260,
+        "color": 5
+      },
+      "id": "e82113cd-77fb-5463-8fe5-0880bf6ebe8f",
+      "name": "Sobre",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -420
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "5d7dab19-0f09-5899-8de2-bf045a93488b",
+      "name": "Falha em workflow",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const j = $json;\nconst wf = j.workflow?.name || 'desconhecido';\nconst no = j.execution?.lastNodeExecuted || j.trigger?.error?.node?.name || '-';\nconst msg = String(j.execution?.error?.message || j.trigger?.error?.message || 'erro sem mensagem').slice(0, 500);\nreturn [{ json: { wf, no, msg, exec: String(j.execution?.id || ''), url: j.execution?.url || '', chave: `falha_integracao:${wf}:${no}` } }];"
+      },
+      "id": "ea064585-3141-514b-ba3c-d4fe4c6bb3ac",
+      "name": "Descrever falha",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "with log as (\n  insert into execucoes (workflow, execution_id, canal, status, erro, detalhes)\n  values ('erro', $4, 'n8n', 'falha', $2, jsonb_build_object('workflow', $5::text, 'no', $6::text))\n),\naberto as (select id from incidentes where chave = $1 and status in ('aberto','em_analise') limit 1),\nupd as (update incidentes set ocorrencias = ocorrencias + 1 where id in (select id from aberto) returning id),\nins as (\n  insert into incidentes (origem, tipo_evento, chave, mensagem, categoria, severidade, resumo, recomendacao, fontes, classificado_por, payload)\n  select 'n8n', 'falha_integracao', $1, $2, 'falha_integracao', 'alta', $3,\n         'Ver execução no n8n e o runbook de integrações (Gemini 429, Supabase pausado, webhook do Telegram, MCP).',\n         '07-runbook-integracoes-n8n.md', 'regra', jsonb_build_object('execucao', $4::text)\n  where not exists (select 1 from aberto) returning id\n)\nselect coalesce((select id from upd), (select id from ins)) as incidente_id, exists (select 1 from ins) as novo;",
+        "options": {
+          "queryReplacement": "={{ [ $json.chave, 'Falha no workflow \"' + $json.wf + '\", nó \"' + $json.no + '\": ' + $json.msg, 'O workflow ' + $json.wf + ' falhou no nó ' + $json.no + '.', $json.exec, $json.wf, $json.no ] }}"
+        }
+      },
+      "id": "8d0b853c-8b81-5501-ac33-a33ac0c2f0ae",
+      "name": "Registrar falha e incidente",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.novo }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "10044267-2513-54d5-9d87-b32458539a69",
+      "name": "Primeira vez?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_ADMIN_CHAT_ID }}",
+        "text": "=🛠️ Falha no fluxo de monitoramento (incidente #{{ $json.incidente_id }})\n\nWorkflow: {{ $('Descrever falha').first().json.wf }}\nNó: {{ $('Descrever falha').first().json.no }}\nErro: {{ $('Descrever falha').first().json.msg }}\n\nRepetições do mesmo erro não geram novo alerta.",
+        "additionalFields": {
+          "appendAttribution": false,
+          "disable_web_page_preview": true
+        }
+      },
+      "id": "07fe7c88-5cce-5ea4-b612-2b335706629c",
+      "name": "Alertar falha",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        880,
+        -20
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 10
+            }
+          ]
+        }
+      },
+      "id": "e9507da4-76da-5a21-a118-bf28ba17e06e",
+      "name": "A cada 10 minutos",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select max(criado_em) as ultimo,\n       coalesce(round(extract(epoch from now() - max(criado_em)) / 60), 99999) as minutos\nfrom execucoes where workflow = 'heartbeat';",
+        "options": {}
+      },
+      "id": "f26b4768-6068-52d6-913f-7b8924e2a67d",
+      "name": "Último heartbeat",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        220,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ Number($json.minutos) }}",
+              "rightValue": "={{ Number($env.HEARTBEAT_LIMITE_MIN || 30) }}",
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "15f3a70c-2792-5db0-828f-fff45d9a2604",
+      "name": "Sem sinal há 30 min?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        440,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "with aberto as (select id from incidentes where chave = 'sem_heartbeat' and status in ('aberto','em_analise') limit 1),\nupd as (update incidentes set ocorrencias = ocorrencias + 1 where id in (select id from aberto) returning id),\nins as (\n  insert into incidentes (origem, tipo_evento, chave, mensagem, categoria, severidade, resumo, recomendacao, fontes, classificado_por)\n  select 'n8n', 'sem_heartbeat', 'sem_heartbeat', $1, 'disponibilidade', 'critica',\n         'O Monitor da Academia parou de enviar heartbeat; nenhum outro alerta da aplicação chegará até isso ser resolvido.',\n         '1. Abrir o link público do agendamento para saber se o app está no ar. 2. No projeto Monitor da Academia, ver Execuções e Acionadores e rodar instalarMonitor. 3. Conferir n8n, túnel e N8N_WEBHOOK_URL.',\n         '07-runbook-integracoes-n8n.md', 'regra'\n  where not exists (select 1 from aberto) returning id\n)\nselect coalesce((select id from upd), (select id from ins)) as incidente_id, exists (select 1 from ins) as novo;",
+        "options": {
+          "queryReplacement": "={{ [ $json.ultimo ? 'Aplicação sem sinal há ' + $json.minutos + ' minutos (último heartbeat ' + new Date($json.ultimo).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }) + ')' : 'Nenhum heartbeat recebido ainda da aplicação' ] }}"
+        }
+      },
+      "id": "1e727d2c-f82b-5d71-80ba-1fa5341e3c8e",
+      "name": "Abrir incidente sem_heartbeat",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        660,
+        280
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.novo }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "5000cce8-f6a1-57bf-9e1f-7e29dc2e9097",
+      "name": "Incidente novo?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        880,
+        280
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_ADMIN_CHAT_ID }}",
+        "text": "=🔴 Incidente #{{ $json.incidente_id }} · CRÍTICO · disponibilidade\n\n{{ $('Último heartbeat').first().json.ultimo ? 'O Monitor da Academia está sem sinal há ' + $('Último heartbeat').first().json.minutos + ' minutos.' : 'Nenhum heartbeat recebido ainda.' }}\n\nO que fazer:\n1. Abrir o link do agendamento (o app pode estar no ar)\n2. Monitor da Academia > Execuções e Acionadores; rodar instalarMonitor\n3. Conferir n8n, túnel e N8N_WEBHOOK_URL",
+        "additionalFields": {
+          "appendAttribution": false,
+          "disable_web_page_preview": true
+        }
+      },
+      "id": "012c29ce-0d23-548e-a1e6-a58ec94a31fb",
+      "name": "Alertar sem heartbeat",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1100,
+        260
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      },
+      "id": "b6141cef-c39f-5a52-9bda-afc802df9804",
+      "name": "Todo dia 8h",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        560
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select row_to_json(r) as ind,\n  (select detalhes from execucoes where workflow = 'heartbeat' order by criado_em desc limit 1) as app,\n  (select coalesce(json_agg(f), '[]'::json) from (select * from vw_falhas_recorrentes limit 5) f) as recorrentes,\n  (select coalesce(json_agg(i), '[]'::json) from (select id, severidade, categoria, left(coalesce(resumo, mensagem), 120) as texto\n     from incidentes where status in ('aberto','em_analise') order by criado_em desc limit 6) i) as abertos\nfrom fn_resumo_indicadores(1) r;",
+        "options": {}
+      },
+      "id": "e95d1c6e-c6f3-52e9-89cd-2009f01360cb",
+      "name": "Dados do boletim",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        220,
+        560
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Escreva o boletim diário de monitoramento do agendamento da Academia para a equipe de TI e a coordenação, em português, texto simples sem markdown, no máximo 12 linhas.\nComece com um status geral (🟢 estável, 🟡 atenção ou 🔴 crítico) e justifique com números. Primeiro a aplicação (app no ar e latência < 8 s, ocupação de hoje, presença 7 dias ≥ 70%, cota de e-mail), depois o monitoramento (taxa de sucesso ≥ 95%, tempo médio < 15 s, similaridade RAG ≥ 0,65, satisfação ≥ 80%, nenhum incidente alto/crítico aberto, heartbeat nos últimos 30 min).\nDepois liste até 3 prioridades do dia. Use SOMENTE os dados abaixo; se algo estiver vazio, diga \"sem dados\".\n\nAPLICAÇÃO (último heartbeat do Monitor da Academia): {{ JSON.stringify($json.app) }}\nINDICADORES DO MONITORAMENTO (últimas 24 h): {{ JSON.stringify($json.ind) }}\nFALHAS RECORRENTES (60 dias): {{ JSON.stringify($json.recorrentes) }}\nINCIDENTES ABERTOS: {{ JSON.stringify($json.abertos) }}",
+        "hasOutputParser": false
+      },
+      "id": "3df0a6cb-59f4-5e4c-86eb-66f7291649a4",
+      "name": "IA escreve boletim",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.5,
+      "position": [
+        440,
+        560
+      ],
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-2.5-flash",
+        "options": {
+          "temperature": 0.3,
+          "maxOutputTokens": 1500
+        }
+      },
+      "id": "ce5dca31-3d5a-5561-b300-1a5315dc9fff",
+      "name": "Gemini",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        440,
+        760
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Fallback: IA indisponível, manda os números crus\nconst i = $('Dados do boletim').first().json.ind || {};\nreturn [{ json: { text: `📋 Boletim (IA indisponível, números brutos)\\nExecuções 24h: ${i.execucoes} · sucesso ${i.taxa_sucesso_pct}% · falhas ${i.falhas}\\nTempo médio: ${i.duracao_media_ms} ms · RAG ${i.rag_score_medio}\\nIncidentes abertos: ${i.incidentes_abertos} (altos/críticos ${i.incidentes_criticos_abertos})` } }];"
+      },
+      "id": "6e69de77-a332-56be-9ff3-26c94c00e9c6",
+      "name": "Boletim sem IA",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        680
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_ADMIN_CHAT_ID }}",
+        "text": "={{ $json.text.startsWith('📋') ? $json.text : '📋 Boletim diário\\n\\n' + $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "disable_web_page_preview": true
+        }
+      },
+      "id": "3cd5d9ae-28d0-5b8f-b574-42f6a3189f74",
+      "name": "Enviar boletim",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        880,
+        560
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "painel",
+        "authentication": "basicAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "5267da8b-fa6e-500d-a781-acf372ab0cbb",
+      "name": "GET /painel",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        880
+      ],
+      "webhookId": "8ec7c7f0-ee25-510b-bdd1-3ea4c0884b78"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select\n (select row_to_json(r) from fn_resumo_indicadores(7) r) as resumo,\n (select detalhes from execucoes where workflow = 'heartbeat' order by criado_em desc limit 1) as app,\n (select coalesce(json_agg(d order by d.dia), '[]'::json) from (\n    select dia, sum(execucoes)::int as execucoes, sum(sucessos)::int as sucessos, sum(falhas)::int as falhas,\n           sum(sem_contexto)::int as sem_contexto, round(avg(duracao_media_ms))::int as duracao_media_ms,\n           round(avg(rag_score_medio), 3) as rag\n    from vw_indicadores_diarios where workflow <> 'heartbeat' and dia > current_date - 14 group by dia) d) as diario,\n (select coalesce(json_agg(w), '[]'::json) from (\n    select workflow, count(*)::int as execucoes, count(*) filter (where status = 'falha')::int as falhas,\n           round(avg(duracao_ms))::int as duracao_media_ms\n    from execucoes where criado_em > now() - interval '7 days' and workflow <> 'heartbeat' group by workflow order by 2 desc) w) as por_fluxo,\n (select coalesce(json_agg(f), '[]'::json) from (select * from vw_falhas_recorrentes limit 8) f) as recorrentes,\n (select coalesce(json_agg(i), '[]'::json) from (\n    select id, to_char(criado_em at time zone 'America/Sao_Paulo', 'DD/MM HH24:MI') as quando, severidade, categoria,\n           left(coalesce(resumo, mensagem), 140) as texto, ocorrencias, classificado_por\n    from incidentes where status in ('aberto','em_analise')\n    order by case severidade when 'critica' then 0 when 'alta' then 1 when 'media' then 2 else 3 end, criado_em desc limit 10) i) as abertos,\n (select coalesce(json_agg(e), '[]'::json) from (\n    select id, to_char(criado_em at time zone 'America/Sao_Paulo', 'DD/MM HH24:MI:SS') as quando, workflow, canal, status,\n           duracao_ms, rag_top_score, ferramentas, feedback, left(coalesce(erro, entrada, ''), 90) as texto\n    from execucoes where workflow <> 'heartbeat' order by criado_em desc limit 15) e) as ultimas;",
+        "options": {}
+      },
+      "id": "be21eaea-427c-5118-afc3-04ee01f24051",
+      "name": "Dados do painel",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        220,
+        880
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Monta o painel de indicadores em HTML (sem bibliotecas externas, sem chaves no navegador).\nconst d = $json;\nconst r = d.resumo || {};\nconst esc = s => String(s ?? '').replace(/[&<>\"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[c]));\nconst num = (v, suf = '') => (v === null || v === undefined) ? '–' : `${v}${suf}`;\nconst seg = ms => (ms === null || ms === undefined) ? '–' : (ms / 1000).toFixed(1) + ' s';\n\n// Cartões com meta: ok = atingiu a meta\nconst cards = [\n  ['Taxa de sucesso', num(r.taxa_sucesso_pct, '%'), 'meta ≥ 95%', r.taxa_sucesso_pct == null ? null : r.taxa_sucesso_pct >= 95],\n  ['Falhas (7 dias)', num(r.falhas), `${num(r.execucoes)} execuções`, r.falhas == null ? null : r.falhas <= 14],\n  ['Tempo médio', seg(r.duracao_media_ms), `p95 ${seg(r.duracao_p95_ms)} · meta < 15 s`, r.duracao_media_ms == null ? null : r.duracao_media_ms < 15000],\n  ['Similaridade RAG', num(r.rag_score_medio), 'meta ≥ 0,65', r.rag_score_medio == null ? null : r.rag_score_medio >= 0.65],\n  ['Satisfação', num(r.satisfacao_pct, '%'), `${num(r.avaliacoes)} avaliações · meta ≥ 80%`, r.satisfacao_pct == null ? null : r.satisfacao_pct >= 80],\n  ['Sem contexto', num(r.sem_contexto), 'respostas sem base suficiente', null],\n  ['Incidentes abertos', num(r.incidentes_abertos), `${num(r.incidentes_criticos_abertos)} alta/crítica`, r.incidentes_criticos_abertos == null ? null : r.incidentes_criticos_abertos == 0],\n  ['MTTR', num(r.mttr_horas, ' h'), 'meta < 24 h', r.mttr_horas == null ? null : r.mttr_horas < 24],\n];\nconst hbMin = r.ultimo_heartbeat ? Math.round((Date.now() - new Date(r.ultimo_heartbeat).getTime()) / 60000) : null;\ncards.push(['Heartbeat do monitor', hbMin == null ? 'nunca' : `há ${hbMin} min`, 'meta: a cada 15 min', hbMin == null ? false : hbMin <= 30]);\n\nconst desenhar = lista => lista.map(([t, v, s, ok]) =>\n  `<div class=\"card ${ok === true ? 'ok' : ok === false ? 'bad' : ''}\"><div class=\"t\">${esc(t)}</div><div class=\"v\">${esc(v)}</div><div class=\"s\">${esc(s)}</div></div>`).join('');\nconst cardHtml = desenhar(cards);\n\n// Cartões da aplicação monitorada (último heartbeat do Monitor da Academia)\nconst a = d.app || {};\nconst appCards = [\n  ['Agendamento no ar?', a.disponivel === undefined ? '–' : (a.disponivel ? 'Sim' : 'NÃO'), `HTTP ${num(a.http_status)}`, a.disponivel === undefined ? null : a.disponivel === true],\n  ['Latência do app', seg(a.latencia_ms), 'meta < 8 s', a.latencia_ms == null ? null : a.latencia_ms < 8000],\n  ['Reservas hoje', num(a.reservas_hoje), `ocupação ${num(a.ocupacao_hoje_pct, '%')} de ${num(a.capacidade_dia)} vagas`, null],\n  ['Presença (7 dias)', num(a.presenca_7d_pct, '%'), `${num(a.faltas_7d)} faltas · meta ≥ 70%`, a.presenca_7d_pct == null ? null : a.presenca_7d_pct >= 70],\n  ['Cancelamentos (7 dias)', num(a.cancelamentos_7d), `${num(a.reservas_semana)} reservas na semana`, null],\n  ['Cota de e-mail', num(a.cota_email_restante), 'envios restantes hoje · mín. 20', a.cota_email_restante == null ? null : a.cota_email_restante >= 20],\n  ['Problemas detectados', num(a.eventos_detectados), `${num(a.erros)} críticos na última verificação`, a.eventos_detectados == null ? null : a.erros == 0],\n];\nconst appHtml = desenhar(appCards);\n\n// Gráfico de barras empilhadas (sucesso / sem contexto / falha) por dia\nconst dias = d.diario || [];\nconst W = 640, H = 170, pad = 24, bw = dias.length ? Math.min(34, (W - pad * 2) / dias.length - 6) : 0;\nconst max = Math.max(1, ...dias.map(x => x.execucoes));\nconst barras = dias.map((x, i) => {\n  const xPos = pad + i * ((W - pad * 2) / dias.length) + 3;\n  const h = v => (v / max) * (H - 40);\n  const outros = x.execucoes - x.sucessos - x.falhas - x.sem_contexto;\n  let y = H - 20, out = '';\n  for (const [v, cls] of [[x.sucessos, 'b-ok'], [Math.max(0, outros), 'b-out'], [x.sem_contexto, 'b-ctx'], [x.falhas, 'b-bad']]) {\n    if (!v) continue;\n    y -= h(v);\n    out += `<rect class=\"${cls}\" x=\"${xPos}\" y=\"${y}\" width=\"${bw}\" height=\"${h(v)}\" rx=\"2\"><title>${esc(x.dia)}: ${v}</title></rect>`;\n  }\n  return out + `<text x=\"${xPos + bw / 2}\" y=\"${H - 5}\" text-anchor=\"middle\">${esc(String(x.dia).slice(8, 10))}/${esc(String(x.dia).slice(5, 7))}</text>`;\n}).join('');\nconst grafico = dias.length\n  ? `<svg viewBox=\"0 0 ${W} ${H}\" role=\"img\" aria-label=\"Execuções por dia\">${barras}</svg>\n     <div class=\"leg\"><span class=\"k b-ok\"></span>sucesso <span class=\"k b-ctx\"></span>sem contexto <span class=\"k b-bad\"></span>falha <span class=\"k b-out\"></span>recusado</div>`\n  : '<p class=\"vazio\">Sem execuções nos últimos 14 dias.</p>';\n\nconst tabela = (cols, linhas) => linhas.length\n  ? `<div class=\"tw\"><table><thead><tr>${cols.map(c => `<th>${esc(c[0])}</th>`).join('')}</tr></thead><tbody>${\n      linhas.map(l => `<tr>${cols.map(c => `<td>${c[1](l)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`\n  : '<p class=\"vazio\">Nada por aqui.</p>';\nconst pill = s => `<span class=\"pill p-${esc(s)}\">${esc(s)}</span>`;\n\nconst html = `<!doctype html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><meta http-equiv=\"refresh\" content=\"60\">\n<title>Observabilidade Academia</title>\n<style>\n:root{--bg:#f6f7f9;--fg:#18202b;--mut:#5d6878;--card:#fff;--line:#e3e7ec;--ok:#1a7f4b;--bad:#c2372d;--warn:#b7791f;--acc:#2d5bd7;--ctx:#8a94a6}\n@media (prefers-color-scheme:dark){:root{--bg:#11151b;--fg:#e8ecf2;--mut:#9aa5b5;--card:#1a2029;--line:#2b3340;--ok:#3fbf7f;--bad:#f0625a;--warn:#e3a33b;--acc:#7a9cff;--ctx:#6b7587}}\n*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}\nmain{max-width:1100px;margin:0 auto;padding:20px 16px 40px}h1{font-size:20px;margin:0}h2{font-size:15px;margin:28px 0 10px}\n.top{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px}.mut{color:var(--mut);font-size:12px}\n.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px;margin-top:16px}\n.card{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--line);border-radius:8px;padding:10px 12px}\n.card.ok{border-left-color:var(--ok)}.card.bad{border-left-color:var(--bad)}.t{color:var(--mut);font-size:12px}.v{font-size:22px;font-weight:650;margin:2px 0}.s{color:var(--mut);font-size:11px}\n.box{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px}svg{width:100%;height:auto}svg text{fill:var(--mut);font-size:10px}\n.b-ok{fill:var(--ok)}.b-bad{fill:var(--bad)}.b-ctx{fill:var(--warn)}.b-out{fill:var(--ctx)}\n.leg{font-size:12px;color:var(--mut);margin-top:6px}.k{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 4px 0 10px;vertical-align:-1px}.k.b-ok{background:var(--ok)}.k.b-bad{background:var(--bad)}.k.b-ctx{background:var(--warn)}.k.b-out{background:var(--ctx)}\n.tw{overflow-x:auto}table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:8px;font-size:13px}\nth,td{text-align:left;padding:7px 9px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--mut);font-weight:600;font-size:12px}\n.pill{display:inline-block;padding:1px 7px;border-radius:10px;font-size:11px;font-weight:600;border:1px solid currentColor}\n.p-critica,.p-falha{color:var(--bad)}.p-alta,.p-sem_contexto{color:var(--warn)}.p-media{color:var(--acc)}.p-baixa,.p-sucesso{color:var(--ok)}.p-recusado{color:var(--ctx)}\n.cols{display:grid;grid-template-columns:1fr 1fr;gap:14px}@media (max-width:760px){.cols{grid-template-columns:1fr}}.vazio{color:var(--mut)}\n</style></head><body><main>\n<div class=\"top\"><h1>Observabilidade · Academia Anglo Morumbi</h1><span class=\"mut\">últimos 7 dias · atualizado ${esc(new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }))} · recarrega a cada 60 s</span></div>\n<h2>Aplicação: agendamento da Academia</h2><div class=\"grid\">${appHtml}</div>\n<h2>Fluxo de monitoramento (n8n + IA)</h2><div class=\"grid\">${cardHtml}</div>\n<h2>Execuções por dia (14 dias)</h2><div class=\"box\">${grafico}</div>\n<div class=\"cols\"><div><h2>Por fluxo (7 dias)</h2>${tabela([\n  ['Fluxo', x => esc(x.workflow)], ['Execuções', x => esc(x.execucoes)], ['Falhas', x => esc(x.falhas)], ['Tempo médio', x => esc(seg(x.duracao_media_ms))]], d.por_fluxo || [])}</div>\n<div><h2>Falhas recorrentes (60 dias)</h2>${tabela([\n  ['Tipo', x => esc(x.tipo_evento)], ['Categoria', x => esc(x.categoria)], ['Ocorrências', x => esc(x.ocorrencias)], ['Abertos', x => esc(x.abertos)]], d.recorrentes || [])}</div></div>\n<h2>Incidentes abertos</h2>${tabela([\n  ['#', x => esc(x.id)], ['Quando', x => esc(x.quando)], ['Severidade', x => pill(x.severidade)], ['Categoria', x => esc(x.categoria)],\n  ['Resumo', x => esc(x.texto)], ['Rep.', x => esc(x.ocorrencias)], ['Por', x => esc(x.classificado_por)]], d.abertos || [])}\n<h2>Últimas execuções</h2>${tabela([\n  ['#', x => esc(x.id)], ['Quando', x => esc(x.quando)], ['Fluxo', x => esc(x.workflow)], ['Status', x => pill(x.status)],\n  ['Tempo', x => esc(seg(x.duracao_ms))], ['RAG', x => esc(x.rag_top_score ?? '–')], ['Ferramentas', x => esc(x.ferramentas || '–')],\n  ['👍/👎', x => x.feedback == 1 ? '👍' : x.feedback == -1 ? '👎' : '–'], ['Entrada / erro', x => esc(x.texto)]], d.ultimas || [])}\n</main></body></html>`;\nreturn [{ json: { html } }];\n"
+      },
+      "id": "db65d72e-25fd-5c17-b981-f92b3327f84b",
+      "name": "Montar HTML",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        880
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $json.html }}",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=utf-8"
+              },
+              {
+                "name": "Cache-Control",
+                "value": "no-store"
+              }
+            ]
+          }
+        }
+      },
+      "id": "ac405b73-8d76-5c31-bf32-de265a5bb6e0",
+      "name": "Responder painel",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        880
+      ]
+    }
+  ],
+  "connections": {
+    "Falha em workflow": {
+      "main": [
+        [
+          {
+            "node": "Descrever falha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Descrever falha": {
+      "main": [
+        [
+          {
+            "node": "Registrar falha e incidente",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar falha e incidente": {
+      "main": [
+        [
+          {
+            "node": "Primeira vez?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Primeira vez?": {
+      "main": [
+        [
+          {
+            "node": "Alertar falha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "A cada 10 minutos": {
+      "main": [
+        [
+          {
+            "node": "Último heartbeat",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Último heartbeat": {
+      "main": [
+        [
+          {
+            "node": "Sem sinal há 30 min?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sem sinal há 30 min?": {
+      "main": [
+        [
+          {
+            "node": "Abrir incidente sem_heartbeat",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Abrir incidente sem_heartbeat": {
+      "main": [
+        [
+          {
+            "node": "Incidente novo?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Incidente novo?": {
+      "main": [
+        [
+          {
+            "node": "Alertar sem heartbeat",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Todo dia 8h": {
+      "main": [
+        [
+          {
+            "node": "Dados do boletim",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dados do boletim": {
+      "main": [
+        [
+          {
+            "node": "IA escreve boletim",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "IA escreve boletim",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IA escreve boletim": {
+      "main": [
+        [
+          {
+            "node": "Enviar boletim",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Boletim sem IA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Boletim sem IA": {
+      "main": [
+        [
+          {
+            "node": "Enviar boletim",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GET /painel": {
+      "main": [
+        [
+          {
+            "node": "Dados do painel",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dados do painel": {
+      "main": [
+        [
+          {
+            "node": "Montar HTML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar HTML": {
+      "main": [
+        [
+          {
+            "node": "Responder painel",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "saveDataSuccessExecution": "all",
+    "saveDataErrorExecution": "all",
+    "timezone": "America/Sao_Paulo"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

@@ -1,0 +1,570 @@
+{
+  "name": "05 - Aprovação humana de ações",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 05 · Aprovação humana (human-in-the-loop)\nRecebe pedidos de ação (do agente via MCP). Valida contra a **lista fechada** de ações, registra em `aprovacoes`, responde na hora e envia ao responsável no Telegram com **Aprovar / Rejeitar** (expira em 1 h).\nSó executa se aprovado. Tudo fica auditado.",
+        "width": 560,
+        "height": 200,
+        "color": 5
+      },
+      "id": "61765aff-d819-51d6-8fcb-5c6a3f15eef7",
+      "name": "Sobre",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -340
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "acao",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "c3dfc058-63ce-5201-8d87-3a407b4e6279",
+      "name": "Receber pedido",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "ea28bcb7-df62-58f7-b03c-8fe95cdd7494"
+    },
+    {
+      "parameters": {
+        "jsCode": "const b = $json.body || {};\nconst permitidas = { enviar_relatorio_coordenacao: 'Enviar por e-mail à coordenação o relatório de utilização do mês anterior e o resumo da semana (só números agregados, sem nomes)',\n                     fechar_incidente: 'Fechar incidente como resolvido', descartar_incidente: 'Descartar incidente (falso positivo)' };\nconst p = b.parametros || {};\nconst erros = [];\nif (!permitidas[b.acao]) erros.push(`ação não permitida: ${b.acao}. Permitidas: ${Object.keys(permitidas).join(', ')}`);\nif (['fechar_incidente', 'descartar_incidente'].includes(b.acao) && !(Number(p.incidente_id) > 0)) erros.push('informe incidente_id');\nif (b.acao === 'fechar_incidente' && !String(p.resolucao || '').trim()) erros.push('informe a resolução para fechar o incidente');\nreturn [{ json: { valido: erros.length === 0, erros, acao: b.acao, descricao: permitidas[b.acao] || '',\n  parametros: { incidente_id: Number(p.incidente_id) || 0, resolucao: String(p.resolucao || '').slice(0, 500) },\n  justificativa: String(b.justificativa || '').slice(0, 300), solicitado_por: String(b.solicitado_por || 'desconhecido').slice(0, 50), inicio: Date.now() } }];"
+      },
+      "id": "7ce51447-883b-55ea-8996-67d423c92796",
+      "name": "Validar ação",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.valido }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "6c740823-ecd9-55ad-b066-51e37a98b827",
+      "name": "Ação permitida?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "insert into execucoes (workflow, execution_id, canal, entrada, status, duracao_ms, erro)\nvalues ('aprovacao', $1, 'webhook', $2, 'recusado', 0, $3) returning id;",
+        "options": {
+          "queryReplacement": "={{ [ $execution.id, String($json.acao), $json.erros.join('; ') ] }}"
+        }
+      },
+      "id": "189e0178-5e1c-5b2c-95f9-6412bd59288f",
+      "name": "Registrar recusa",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        660,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: false, erros: $('Validar ação').first().json.erros } }}",
+        "options": {
+          "responseCode": 422
+        }
+      },
+      "id": "bebb99c0-fcf2-5720-b5a1-c920d800a7e0",
+      "name": "Responder recusa",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "insert into aprovacoes (acao, parametros, justificativa, solicitado_por)\nvalues ($1, $2::jsonb, $3, $4) returning id;",
+        "options": {
+          "queryReplacement": "={{ [ $json.acao, JSON.stringify($json.parametros), $json.justificativa, $json.solicitado_por ] }}"
+        }
+      },
+      "id": "3c07afef-ec3d-5717-96ba-f8db82a18910",
+      "name": "Criar pedido",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        660,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: true, aprovacao_id: $json.id, status: 'pendente', mensagem: 'Pedido #' + $json.id + ' enviado ao responsável. Aguardando aprovação humana no Telegram (expira em 1 hora).' } }}",
+        "options": {
+          "responseCode": 202
+        }
+      },
+      "id": "b349ee81-114e-557f-beb2-476415c81301",
+      "name": "Responder 202",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "sendAndWait",
+        "chatId": "={{ $env.TELEGRAM_ADMIN_CHAT_ID }}",
+        "message": "=🛂 Pedido de ação #{{ $('Criar pedido').first().json.id }}\n\nAção: {{ $('Validar ação').first().json.descricao }}\n{{ $('Validar ação').first().json.parametros.incidente_id ? 'Incidente: #' + $('Validar ação').first().json.parametros.incidente_id : '' }}\n{{ $('Validar ação').first().json.parametros.resolucao ? 'Resolução: ' + $('Validar ação').first().json.parametros.resolucao : '' }}\nJustificativa: {{ $('Validar ação').first().json.justificativa || '-' }}\nSolicitado por: {{ $('Validar ação').first().json.solicitado_por }}\n\nNada é executado sem a sua aprovação.",
+        "approvalOptions": {
+          "values": {
+            "approvalType": "double",
+            "approveLabel": "✅ Aprovar",
+            "disapproveLabel": "❌ Rejeitar"
+          }
+        },
+        "options": {
+          "limitWaitTime": {
+            "values": {
+              "limitType": "afterTimeInterval",
+              "resumeAmount": 1,
+              "resumeUnit": "hours"
+            }
+          }
+        }
+      },
+      "id": "11044613-e241-5427-a5b1-0502b8c1daed",
+      "name": "Pedir aprovação no Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1100,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.data?.approved === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "bcd76242-1bf6-524b-8e28-1d4851ff585b",
+      "name": "Aprovado?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $('Validar ação').first().json.acao }}",
+                    "rightValue": "enviar_relatorio_coordenacao",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "relatorio"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $('Validar ação').first().json.acao }}",
+                    "rightValue": "enviar_relatorio_coordenacao",
+                    "operator": {
+                      "type": "string",
+                      "operation": "notEquals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "incidente"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "333b622d-871e-5876-814c-3480615f6025",
+      "name": "Qual ação?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1540,
+        -200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.APPS_SCRIPT_URL }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "options": {
+          "timeout": 30000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": true,
+              "maxRedirects": 5
+            }
+          }
+        },
+        "jsonBody": "={{ JSON.stringify({ token: $env.APPS_SCRIPT_TOKEN, acao: 'enviar_relatorio_coordenacao', params: {} }) }}"
+      },
+      "id": "7200320d-9622-5914-bb9b-41aaa71f41e2",
+      "name": "Executar no Apps Script",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1760,
+        -300
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "update incidentes\nset status = case when $2 = 'fechar_incidente' then 'resolvido' else 'descartado' end,\n    resolvido_em = now(), resolucao = coalesce(nullif($3, ''), 'Descartado por aprovação humana')\nwhere id = $1 returning id, status;",
+        "options": {
+          "queryReplacement": "={{ [ $('Validar ação').first().json.parametros.incidente_id, $('Validar ação').first().json.acao, $('Validar ação').first().json.parametros.resolucao ] }}"
+        }
+      },
+      "id": "fd4710c7-0731-5ce4-89af-c109cf950de6",
+      "name": "Atualizar incidente",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1760,
+        -120
+      ],
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const r = $json;\nlet ok, texto;\nif ($('Validar ação').first().json.acao === 'enviar_relatorio_coordenacao') {\n  ok = r.ok === true; texto = ok ? (r.dados?.mensagem || 'Relatório enviado.') : ('Falha no Apps Script: ' + (r.erro || r.error?.message || JSON.stringify(r).slice(0, 200)));\n} else {\n  ok = !!r.id; texto = ok ? `Incidente #${r.id} marcado como ${r.status}.` : 'Incidente não encontrado ou erro ao atualizar.';\n}\nreturn [{ json: { status: ok ? 'executada' : 'falhou', resultado: texto } }];"
+      },
+      "id": "3d94c04e-9711-5b36-911c-0be23cdefb6b",
+      "name": "Resultado da execução",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1980,
+        -200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $json.data || {};\nconst status = d.approved === false ? 'rejeitada' : 'expirada';\nreturn [{ json: { status, resultado: status === 'rejeitada' ? 'Rejeitada pelo responsável.' : 'Sem resposta em 1 hora: pedido expirou e nada foi executado.' } }];"
+      },
+      "id": "29025d37-059d-5383-9a94-fe87090e5a86",
+      "name": "Rejeitada ou expirada",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "with a as (\n  update aprovacoes set status = $2, decidido_em = now(), resultado = $3 where id = $1 returning *\n)\ninsert into execucoes (workflow, execution_id, canal, entrada, saida, status, duracao_ms, detalhes)\nselect 'aprovacao', $4, 'telegram', a.acao, $3, case when $2 = 'falhou' then 'falha' else 'sucesso' end, $5, jsonb_build_object('aprovacao_id', a.id, 'decisao', $2)\nfrom a returning detalhes->>'aprovacao_id' as aprovacao_id, detalhes->>'decisao' as decisao, saida as resultado;",
+        "options": {
+          "queryReplacement": "={{ [ $('Criar pedido').first().json.id, $json.status, $json.resultado, $execution.id, Date.now() - $('Validar ação').first().json.inicio ] }}"
+        }
+      },
+      "id": "521274d7-5c13-5562-bf4d-d97958d955c9",
+      "name": "Fechar pedido",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        2200,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_ADMIN_CHAT_ID }}",
+        "text": "={{ { executada: '✅', falhou: '⚠️', rejeitada: '🚫', expirada: '⌛' }[$json.decisao] || 'ℹ️' }} Pedido #{{ $json.aprovacao_id }} ({{ $json.decisao }}): {{ $json.resultado }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "disable_web_page_preview": true
+        }
+      },
+      "id": "e142472e-a795-5374-af92-ea560a46c190",
+      "name": "Avisar resultado",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2420,
+        -80
+      ],
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Receber pedido": {
+      "main": [
+        [
+          {
+            "node": "Validar ação",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar ação": {
+      "main": [
+        [
+          {
+            "node": "Ação permitida?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ação permitida?": {
+      "main": [
+        [
+          {
+            "node": "Criar pedido",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Registrar recusa",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar recusa": {
+      "main": [
+        [
+          {
+            "node": "Responder recusa",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Criar pedido": {
+      "main": [
+        [
+          {
+            "node": "Responder 202",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Responder 202": {
+      "main": [
+        [
+          {
+            "node": "Pedir aprovação no Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pedir aprovação no Telegram": {
+      "main": [
+        [
+          {
+            "node": "Aprovado?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aprovado?": {
+      "main": [
+        [
+          {
+            "node": "Qual ação?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Rejeitada ou expirada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Qual ação?": {
+      "main": [
+        [
+          {
+            "node": "Executar no Apps Script",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Atualizar incidente",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Executar no Apps Script": {
+      "main": [
+        [
+          {
+            "node": "Resultado da execução",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Atualizar incidente": {
+      "main": [
+        [
+          {
+            "node": "Resultado da execução",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resultado da execução": {
+      "main": [
+        [
+          {
+            "node": "Fechar pedido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rejeitada ou expirada": {
+      "main": [
+        [
+          {
+            "node": "Fechar pedido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fechar pedido": {
+      "main": [
+        [
+          {
+            "node": "Avisar resultado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "saveDataSuccessExecution": "all",
+    "saveDataErrorExecution": "all",
+    "timezone": "America/Sao_Paulo"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

@@ -1,0 +1,287 @@
+{
+  "name": "04 - Servidor MCP da Academia",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 04 · Servidor MCP\nPublica as ferramentas da Academia pelo **Model Context Protocol** em `/mcp/academia` (autenticação Bearer).\n\nQuem consome:\n- o **Agente** do workflow 03 (nó MCP Client);\n- qualquer cliente MCP externo, como o **Claude Desktop** (ver README).\n\nLeitura: ocupação/vagas/presença, saúde do app e perfil de uso do mês (API do Monitor da Academia, só dados agregados), incidentes, falhas recorrentes e indicadores (Postgres).\nEscrita: só `solicitar_acao`, que **não executa nada**: abre um pedido de aprovação humana (workflow 05).",
+        "width": 560,
+        "height": 300,
+        "color": 5
+      },
+      "id": "ee6625b8-135e-5a02-a148-ec79cc8ad41e",
+      "name": "Sobre",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -460,
+        -380
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "bearerAuth",
+        "path": "academia"
+      },
+      "id": "0a5930df-d9d6-5aed-ba5b-c27a38ac752d",
+      "name": "MCP Server",
+      "type": "@n8n/n8n-nodes-langchain.mcpTrigger",
+      "typeVersion": 1,
+      "position": [
+        300,
+        0
+      ],
+      "webhookId": "d60b05c8-833d-5634-a093-e91d01427087"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.APPS_SCRIPT_URL }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "options": {
+          "timeout": 30000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": true,
+              "maxRedirects": 5
+            }
+          }
+        },
+        "toolDescription": "Consulta a ocupação das turmas da academia: por horário (capacidade, reservas, vagas, % de ocupação e, para dias passados, comparecimentos e faltas) numa data, ou o resumo da semana atual por dia. Só números agregados, sem dados pessoais. Use para \"quantas vagas\", \"como está a ocupação\", \"quantos faltaram ontem\".",
+        "jsonBody": "={{ JSON.stringify({ token: $env.APPS_SCRIPT_TOKEN, acao: 'consultar_ocupacao', params: { data: $fromAI('data', 'hoje, amanha, ou uma data AAAA-MM-DD ou DD/MM/AAAA', 'string', 'hoje'), tipo: $fromAI('tipo', 'aluno, colaborador ou vazio para ambos', 'string', ''), periodo: $fromAI('periodo', 'semana para o resumo da semana atual; vazio para uma data', 'string', '') } }) }}"
+      },
+      "id": "a4fc9381-a42e-53c4-8ef5-5196ecab90ef",
+      "name": "consultar_ocupacao",
+      "type": "n8n-nodes-base.httpRequestTool",
+      "typeVersion": 4.2,
+      "position": [
+        -200,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.APPS_SCRIPT_URL }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "options": {
+          "timeout": 30000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": true,
+              "maxRedirects": 5
+            }
+          }
+        },
+        "toolDescription": "Faz agora um diagnóstico da aplicação da Academia: se o web app de agendamento está no ar e a latência, reservas e ocupação de hoje, presença dos últimos 7 dias, cancelamentos, cota de e-mail restante, horas sem agendamento novo e a lista de problemas detectados (capacidade, duplicidade, chamada pendente, estrutura da planilha etc.).",
+        "jsonBody": "={{ JSON.stringify({ token: $env.APPS_SCRIPT_TOKEN, acao: 'saude', params: {} }) }}"
+      },
+      "id": "cb5d95b5-da1b-550a-9021-42c99fa6cc8f",
+      "name": "saude_aplicacao",
+      "type": "n8n-nodes-base.httpRequestTool",
+      "typeVersion": 4.2,
+      "position": [
+        0,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.APPS_SCRIPT_URL }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "options": {
+          "timeout": 30000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": true,
+              "maxRedirects": 5
+            }
+          }
+        },
+        "toolDescription": "Calcula o perfil de uso da academia em um mês: presenças, pessoas diferentes, dias com uso, participação de alunos x colaboradores, idas por pessoa, % que foi uma única vez, % de reservas feitas com menos de 1 h de antecedência, horários de pico, presenças por série/turma/setor e dia da semana de maior movimento. Só números agregados, sem nomes. Use para \"qual o horário de pico\", \"quais séries participam menos\", \"como foi o uso em outubro\", \"compare com o mês passado\".",
+        "jsonBody": "={{ JSON.stringify({ token: $env.APPS_SCRIPT_TOKEN, acao: 'perfil_uso', params: { mes: $fromAI('mes', 'Mês no formato AAAA-MM, ex.: 2026-10. Vazio para o mês atual.', 'string', '') } }) }}"
+      },
+      "id": "100087fe-c1f4-5766-b424-25e1fed3da6b",
+      "name": "perfil_de_uso",
+      "type": "n8n-nodes-base.httpRequestTool",
+      "typeVersion": 4.2,
+      "position": [
+        1000,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "descriptionType": "manual",
+        "toolDescription": "Lista incidentes registrados pelo monitoramento, com severidade, categoria, resumo, recomendação e resolução. Use para \"quais incidentes estão abertos\", \"o que aconteceu ontem\", \"detalhes do incidente N\".",
+        "query": "select id, to_char(criado_em at time zone 'America/Sao_Paulo', 'DD/MM/YYYY HH24:MI') as quando, tipo_evento, categoria, severidade, status, ocorrencias,\n       mensagem, resumo, recomendacao, resolucao, classificado_por\nfrom incidentes\nwhere ($1 = 'todos' or status = $1)\n  and criado_em > now() - make_interval(days => $2::int)\n  and ($3::bigint = 0 or id = $3::bigint)\norder by criado_em desc\nlimit 15;",
+        "options": {
+          "queryReplacement": "={{ $fromAI('status', 'aberto, resolvido, descartado ou todos', 'string', 'aberto') }},{{ $fromAI('dias', 'Quantos dias para trás buscar (1 a 90)', 'number', 30) }},{{ $fromAI('incidente_id', 'Número do incidente específico, ou 0 para todos', 'number', 0) }}"
+        }
+      },
+      "id": "964c8bae-0acf-5c4c-b859-ccd24de01105",
+      "name": "listar_incidentes",
+      "type": "n8n-nodes-base.postgresTool",
+      "typeVersion": 2.5,
+      "position": [
+        200,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "descriptionType": "manual",
+        "toolDescription": "Mostra as falhas que mais se repetem nos últimos 60 dias, agrupadas por tipo de evento e categoria, com total de ocorrências e quantos seguem abertos.",
+        "query": "select * from vw_falhas_recorrentes limit 10;",
+        "options": {}
+      },
+      "id": "4351d452-7310-5f65-86ee-d67c2d44cf47",
+      "name": "falhas_recorrentes",
+      "type": "n8n-nodes-base.postgresTool",
+      "typeVersion": 2.5,
+      "position": [
+        400,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "descriptionType": "manual",
+        "toolDescription": "Indicadores do próprio monitoramento: execuções, taxa de sucesso, falhas, tempo médio e p95, similaridade média do RAG, satisfação (👍/👎), incidentes abertos, MTTR, aprovações pendentes e último heartbeat.",
+        "query": "select * from fn_resumo_indicadores($1::int);",
+        "options": {
+          "queryReplacement": "={{ $fromAI('dias', 'Período em dias (1 a 90)', 'number', 7) }}"
+        }
+      },
+      "id": "57d599ef-af1f-5cbd-82e1-8e9f4d9635d0",
+      "name": "indicadores_fluxo",
+      "type": "n8n-nodes-base.postgresTool",
+      "typeVersion": 2.5,
+      "position": [
+        600,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "toolDescription": "Abre um PEDIDO de ação que só é executado depois de aprovação humana no Telegram. Ações permitidas: enviar_relatorio_coordenacao (envia por e-mail à coordenação o relatório de utilização do mês anterior e o resumo da semana, sem nomes), fechar_incidente (exige incidente_id e resolucao) e descartar_incidente (exige incidente_id). Retorna o número do pedido. Nunca diga que a ação foi executada.",
+        "method": "POST",
+        "url": "={{ $env.N8N_INTERNAL_URL }}/webhook/acao",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ acao: $fromAI('acao', 'enviar_relatorio_coordenacao, fechar_incidente ou descartar_incidente', 'string'), parametros: { incidente_id: $fromAI('incidente_id', 'Número do incidente (0 se não se aplica)', 'number', 0), resolucao: $fromAI('resolucao', 'Texto da resolução, para fechar_incidente', 'string', '') }, justificativa: $fromAI('justificativa', 'Por que a ação é necessária, em 1 frase', 'string'), solicitado_por: 'agente-ia' }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "bd110c0a-11fd-52d5-b185-02cbf758b5a4",
+      "name": "solicitar_acao",
+      "type": "n8n-nodes-base.httpRequestTool",
+      "typeVersion": 4.2,
+      "position": [
+        800,
+        260
+      ]
+    }
+  ],
+  "connections": {
+    "consultar_ocupacao": {
+      "ai_tool": [
+        [
+          {
+            "node": "MCP Server",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "saude_aplicacao": {
+      "ai_tool": [
+        [
+          {
+            "node": "MCP Server",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "perfil_de_uso": {
+      "ai_tool": [
+        [
+          {
+            "node": "MCP Server",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "listar_incidentes": {
+      "ai_tool": [
+        [
+          {
+            "node": "MCP Server",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "falhas_recorrentes": {
+      "ai_tool": [
+        [
+          {
+            "node": "MCP Server",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "indicadores_fluxo": {
+      "ai_tool": [
+        [
+          {
+            "node": "MCP Server",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "solicitar_acao": {
+      "ai_tool": [
+        [
+          {
+            "node": "MCP Server",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "saveDataSuccessExecution": "all",
+    "saveDataErrorExecution": "all",
+    "timezone": "America/Sao_Paulo"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

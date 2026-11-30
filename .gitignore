@@ -1,0 +1,9 @@
+# segredos e dados locais
+.env
+*.env
+!.env.example
+.n8n/
+n8n/runtime/
+testes/resultados/*.csv
+__pycache__/
+apps-script/valores-locais.md

@@ -1,0 +1,386 @@
+{
+  "name": "01 - Ingestão RAG (base de conhecimento)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 01 · Ingestão RAG\nLê os runbooks (`conhecimento/*.md`) e o **histórico de incidentes resolvidos** do Postgres, divide em trechos, gera **embeddings (Gemini)** e grava na **base vetorial (Supabase pgvector)**.\n\nRode manualmente depois de mudar os runbooks. Também roda toda segunda às 6h para incorporar incidentes novos.",
+        "width": 520,
+        "height": 200,
+        "color": 5
+      },
+      "id": "58e5c0eb-adde-5bf1-9101-6f774a8f4ff9",
+      "name": "Sobre",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        -260
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "59676ef5-16e1-5510-810f-1641b7fa74f4",
+      "name": "Executar ingestão",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 6
+            }
+          ]
+        }
+      },
+      "id": "5e16bd02-d7a4-5284-9b7b-92150e859322",
+      "name": "Toda segunda 6h",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "with d as (delete from documents returning 1) select now() as inicio, count(*)::int as removidos from d;",
+        "options": {}
+      },
+      "id": "2d160da8-d1c1-5f25-9303-b56d22a482de",
+      "name": "Limpar base vetorial",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        220,
+        80
+      ],
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "fileSelector": "={{ $env.CONHECIMENTO_DIR }}/*.md",
+        "options": {}
+      },
+      "id": "d7fa6b7b-8b0b-58c0-bb17-44e5dbfdf58d",
+      "name": "Ler runbooks",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        440,
+        -20
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Converte cada arquivo .md em texto + metadados de origem\nconst out = [];\nfor (let i = 0; i < $input.all().length; i++) {\n  const item = $input.all()[i];\n  const buf = await this.helpers.getBinaryDataBuffer(i, 'data');\n  const texto = buf.toString('utf8').trim();\n  if (!texto) continue;\n  out.push({ json: { texto, fonte: item.binary.data.fileName, tipo: 'runbook' } });\n}\nreturn out;"
+      },
+      "id": "c48e5d5a-1b86-5e76-a61b-e20a7033d329",
+      "name": "Montar documentos (runbooks)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        -20
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select tipo_evento, categoria, severidade, status, mensagem, resumo, resolucao, ocorrencias,\n       to_char(criado_em at time zone 'America/Sao_Paulo', 'DD/MM/YYYY HH24:MI') as quando,\n       round(extract(epoch from (resolvido_em - criado_em)) / 3600, 1) as horas\nfrom incidentes\nwhere status in ('resolvido', 'descartado') and resolucao is not null\norder by criado_em desc\nlimit 300;",
+        "options": {}
+      },
+      "id": "f1a3fce1-72bb-5c95-9694-32b6e711eadb",
+      "name": "Incidentes resolvidos",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        440,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Agrupa o histórico por tipo de evento: um documento por tipo, com as resoluções aplicadas.\n// Isso ajuda o RAG a responder \"isso já aconteceu antes? como resolvemos?\".\nconst grupos = {};\nfor (const { json: r } of $input.all()) {\n  if (!r.tipo_evento) continue;\n  (grupos[r.tipo_evento] ||= []).push(r);\n}\nreturn Object.entries(grupos).map(([tipo, casos]) => {\n  const resolucoes = {};\n  casos.forEach(c => { resolucoes[c.resolucao] = (resolucoes[c.resolucao] || 0) + 1; });\n  const horas = casos.map(c => Number(c.horas)).filter(n => !isNaN(n));\n  const mttr = horas.length ? (horas.reduce((a, b) => a + b, 0) / horas.length).toFixed(1) : '-';\n  const texto = [\n    `# Histórico de incidentes: ${tipo}`,\n    `Categoria: ${casos[0].categoria}. Casos encerrados: ${casos.length} (descartados como falso positivo ou exceção: ${casos.filter(c => c.status === 'descartado').length}). Tempo médio de resolução: ${mttr} h.`,\n    `## Resoluções aplicadas (vezes)`,\n    ...Object.entries(resolucoes).sort((a, b) => b[1] - a[1]).map(([t, n]) => `- (${n}x) ${t}`),\n    `## Casos recentes`,\n    ...casos.slice(0, 8).map(c => `- ${c.quando} [${c.severidade}] ${c.mensagem} -> ${c.resumo || ''}`)\n  ].join('\\n');\n  return { json: { texto, fonte: `historico-incidentes:${tipo}`, tipo: 'historico' } };\n});"
+      },
+      "id": "6402190c-66c4-5faa-aa15-c4c7dee9e8af",
+      "name": "Montar documentos (histórico)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        180
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "d88d5e40-a2ee-5157-8173-b29003f1683e",
+      "name": "Juntar fontes",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [
+        880,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "insert",
+        "tableName": {
+          "__rl": true,
+          "value": "documents",
+          "mode": "list",
+          "cachedResultName": "documents"
+        },
+        "options": {
+          "queryName": "match_documents"
+        }
+      },
+      "id": "440fc033-9d6a-5dd8-8ee1-164710c1c040",
+      "name": "Gravar na base vetorial",
+      "type": "@n8n/n8n-nodes-langchain.vectorStoreSupabase",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-embedding-001"
+      },
+      "id": "8fe096e1-63b4-56a0-b019-64ebd10e8da7",
+      "name": "Embeddings Gemini",
+      "type": "@n8n/n8n-nodes-langchain.embeddingsGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        1040,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsonMode": "expressionData",
+        "jsonData": "={{ $json.texto }}",
+        "options": {
+          "metadata": {
+            "metadataValues": [
+              {
+                "name": "fonte",
+                "value": "={{ $json.fonte }}"
+              },
+              {
+                "name": "tipo",
+                "value": "={{ $json.tipo }}"
+              }
+            ]
+          }
+        }
+      },
+      "id": "ed3e352b-13d9-5b75-8aa2-30abbc4f44ca",
+      "name": "Carregar documento",
+      "type": "@n8n/n8n-nodes-langchain.documentDefaultDataLoader",
+      "typeVersion": 1,
+      "position": [
+        1220,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "chunkSize": 900,
+        "chunkOverlap": 120,
+        "options": {}
+      },
+      "id": "50c7e3cf-1a44-5fcb-8d61-7d662c167cfc",
+      "name": "Dividir em trechos",
+      "type": "@n8n/n8n-nodes-langchain.textSplitterRecursiveCharacterTextSplitter",
+      "typeVersion": 1,
+      "position": [
+        1300,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "insert into execucoes (workflow, execution_id, canal, status, duracao_ms, detalhes)\nvalues ('ingestao', $1, 'agendado', 'sucesso', $2, $3::jsonb);",
+        "options": {
+          "queryReplacement": "={{ [ $execution.id, Date.now() - new Date($('Limpar base vetorial').first().json.inicio).getTime(), JSON.stringify({ documentos: $('Juntar fontes').all().length, removidos: $('Limpar base vetorial').first().json.removidos }) ] }}"
+        }
+      },
+      "id": "cf7f664d-c5df-5497-9d13-668a1b9bdc3a",
+      "name": "Registrar execução",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1340,
+        80
+      ],
+      "executeOnce": true
+    }
+  ],
+  "connections": {
+    "Executar ingestão": {
+      "main": [
+        [
+          {
+            "node": "Limpar base vetorial",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Toda segunda 6h": {
+      "main": [
+        [
+          {
+            "node": "Limpar base vetorial",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Limpar base vetorial": {
+      "main": [
+        [
+          {
+            "node": "Ler runbooks",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Incidentes resolvidos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler runbooks": {
+      "main": [
+        [
+          {
+            "node": "Montar documentos (runbooks)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Incidentes resolvidos": {
+      "main": [
+        [
+          {
+            "node": "Montar documentos (histórico)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar documentos (runbooks)": {
+      "main": [
+        [
+          {
+            "node": "Juntar fontes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar documentos (histórico)": {
+      "main": [
+        [
+          {
+            "node": "Juntar fontes",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Juntar fontes": {
+      "main": [
+        [
+          {
+            "node": "Gravar na base vetorial",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gravar na base vetorial": {
+      "main": [
+        [
+          {
+            "node": "Registrar execução",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Embeddings Gemini": {
+      "ai_embedding": [
+        [
+          {
+            "node": "Gravar na base vetorial",
+            "type": "ai_embedding",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Carregar documento": {
+      "ai_document": [
+        [
+          {
+            "node": "Gravar na base vetorial",
+            "type": "ai_document",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dividir em trechos": {
+      "ai_textSplitter": [
+        [
+          {
+            "node": "Carregar documento",
+            "type": "ai_textSplitter",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "saveDataSuccessExecution": "all",
+    "saveDataErrorExecution": "all",
+    "timezone": "America/Sao_Paulo"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}
