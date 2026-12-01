@@ -417,6 +417,54 @@ function testarPerfil() {
   Logger.log(JSON.stringify(perfilDeUso_('2026-10'), null, 2));
 }
 
+/**
+ * Diagnóstico das fontes de um mês (padrão: 2026-10) SEM dados pessoais:
+ * só nomes de abas, cabeçalhos, quantidade de linhas, tipos de valor e contagens por categoria.
+ */
+function diagnosticarFontes(mes) {
+  mes = /^\d{4}-\d{2}$/.test(String(mes || '')) ? String(mes) : '2026-10';
+  const suf = mes.replace('-', '_');
+  const saida = { mes: mes };
+  function resumo(sh) {
+    if (!sh) return 'ABA NÃO ENCONTRADA';
+    const v = sh.getDataRange().getValues();
+    const cab = v[0].map(norm_);
+    const col = function (n) { return cab.indexOf(n); };
+    const r = { linhas: v.length - 1, cabecalhos: cab };
+    const iData = col('DATA');
+    if (iData >= 0 && v.length > 1) {
+      const meses = {};
+      v.slice(1).forEach(function (l) { const d = dataISO_(l[iData]).slice(0, 7) || '(data inválida)'; meses[d] = (meses[d] || 0) + 1; });
+      r.tipo_da_data = Object.prototype.toString.call(v[1][iData]);
+      r.linhas_por_mes = meses;
+    }
+    ['PRESENCA', 'STATUS', 'TIPO USUARIO'].forEach(function (n) {
+      const i = col(n);
+      if (i < 0) return;
+      const c = {};
+      v.slice(1).forEach(function (l) { const k = norm_(l[i]) || '(vazio)'; c[k] = (c[k] || 0) + 1; });
+      r['valores_' + n.replace(' ', '_').toLowerCase()] = c;
+    });
+    return r;
+  }
+  const ss = SpreadsheetApp.openById(prop_('PLANILHA_ID'));
+  saida.operacional = { abas: ss.getSheets().map(function (s) { return s.getName(); }),
+                        Reservas: resumo(ss.getSheetByName('Reservas')), Presencas: resumo(ss.getSheetByName('Presencas')) };
+  try {
+    const ids = JSON.parse(prop_('PLANILHAS_HISTORICO', '{}'));
+    const idAno = ids[mes.slice(0, 4)];
+    if (!idAno) saida.historico = 'sem planilha de histórico para ' + mes.slice(0, 4);
+    else {
+      const h = SpreadsheetApp.openById(idAno);
+      saida.historico = { abas: h.getSheets().map(function (s) { return s.getName(); }) };
+      saida.historico['Reservas_' + suf] = resumo(h.getSheetByName('Reservas_' + suf));
+      saida.historico['Presencas_' + suf] = resumo(h.getSheetByName('Presencas_' + suf));
+    }
+  } catch (e) { saida.historico = 'erro ao abrir o histórico: ' + e.message; }
+  Logger.log(JSON.stringify(saida, null, 2));
+  return saida;
+}
+
 /** Lê as linhas de uma aba como objetos {CABECALHO NORMALIZADO: valor}. */
 function linhasObj_(sh) {
   if (!sh || sh.getLastRow() < 2) return [];
@@ -425,34 +473,59 @@ function linhasObj_(sh) {
   return v.slice(1).map(function (l) { const o = {}; cab.forEach(function (c, i) { o[c] = l[i]; }); return o; });
 }
 
-/** Reservas e presenças de um mês (AAAA-MM): planilha operacional + planilha de histórico do ano, sem duplicar. */
+/**
+ * Reservas e presenças de um mês (AAAA-MM): planilha operacional + planilha de histórico do ano, sem duplicar.
+ * As presenças são procuradas em TODAS as abas Presencas_* do ano (filtradas pela data), porque o fechamento
+ * mensal às vezes arquiva chamadas na aba do mês errado. Também mede a qualidade das abas do mês.
+ */
 function lerMes_(mes) {
   const reservas = {}, presencas = {};
-  function juntar(lista, destino, chaveId) {
+  const suf = mes.replace('-', '_');
+  const qualidade = { linhas_vazias: 0, registros_de_outro_mes: 0, cabecalhos_duplicados: [] };
+  function juntar(lista, destino, chaveId, abaDoMes) {
     lista.forEach(function (o) {
       const data = dataISO_(o['DATA']);
+      if (abaDoMes) {
+        if (!data && !String(o['IDENTIFICADOR'] || '').trim()) qualidade.linhas_vazias++;
+        else if (data.slice(0, 7) !== mes) qualidade.registros_de_outro_mes++;
+      }
       if (data.slice(0, 7) !== mes) return;
-      const id = String(o[chaveId] || (o['ID RESERVA'] || '') + '|' + data).trim();
+      const id = String(o[chaveId] || (o['ID RESERVA'] || '') + '|' + data + '|' + (o['IDENTIFICADOR'] || '')).trim();
       destino[id] = o;
     });
   }
+  function conferirCabecalho(sh) {
+    if (!sh || sh.getLastRow() < 1) return;
+    const vistos = {};
+    sh.getDataRange().getValues()[0].map(norm_).forEach(function (c) {
+      if (c && vistos[c] && qualidade.cabecalhos_duplicados.indexOf(sh.getName() + ': ' + c) === -1) qualidade.cabecalhos_duplicados.push(sh.getName() + ': ' + c);
+      vistos[c] = true;
+    });
+  }
   const ss = SpreadsheetApp.openById(prop_('PLANILHA_ID'));
-  juntar(linhasObj_(ss.getSheetByName('Reservas')), reservas, 'ID RESERVA');
-  juntar(linhasObj_(ss.getSheetByName('Presencas')), presencas, 'ID PRESENCA');
+  juntar(linhasObj_(ss.getSheetByName('Reservas')), reservas, 'ID RESERVA', false);
+  juntar(linhasObj_(ss.getSheetByName('Presencas')), presencas, 'ID PRESENCA', false);
   let historico = false;
   try {
     const ids = JSON.parse(prop_('PLANILHAS_HISTORICO', '{}'));
     const idAno = ids[mes.slice(0, 4)];
     if (idAno) {
-      const h = SpreadsheetApp.openById(idAno), suf = mes.replace('-', '_');
-      const hr = h.getSheetByName('Reservas_' + suf), hp = h.getSheetByName('Presencas_' + suf);
-      historico = !!(hr || hp);
-      juntar(linhasObj_(hr), reservas, 'ID RESERVA');
-      juntar(linhasObj_(hp), presencas, 'ID PRESENCA');
+      const h = SpreadsheetApp.openById(idAno);
+      const hr = h.getSheetByName('Reservas_' + suf);
+      historico = !!hr;
+      conferirCabecalho(hr);
+      juntar(linhasObj_(hr), reservas, 'ID RESERVA', true);
+      const abasPres = h.getSheets ? h.getSheets().filter(function (s) { return /^Presencas_\d{4}_\d{2}$/.test(s.getName()); })
+                                   : [h.getSheetByName('Presencas_' + suf)].filter(Boolean);
+      abasPres.forEach(function (sh) {
+        const doMes = sh.getName() === 'Presencas_' + suf;
+        if (doMes) { historico = true; conferirCabecalho(sh); }
+        juntar(linhasObj_(sh), presencas, 'ID PRESENCA', doMes);
+      });
     }
   } catch (e) { console.error('Histórico indisponível: ' + e.message); }
   return { reservas: Object.keys(reservas).map(function (k) { return reservas[k]; }),
-           presencas: Object.keys(presencas).map(function (k) { return presencas[k]; }), historico: historico };
+           presencas: Object.keys(presencas).map(function (k) { return presencas[k]; }), historico: historico, qualidade: qualidade };
 }
 
 /**
@@ -467,12 +540,28 @@ function perfilDeUso_(mes) {
   const um = function (n) { return Math.round(n * 10) / 10; };
   const ordenar = function (obj) { return Object.keys(obj).map(function (k) { return obj[k]; }).sort(function (a, b) { return b.presencas - a.presencas; }); };
 
-  // Presenças confirmadas pela chamada
-  const pres = fonte.presencas.filter(function (o) { return norm_(o['PRESENCA']) === 'COMPARECEU'; }).map(function (o) {
+  // Uso = reservas CONFIRMADAS do mês, menos as que a chamada marcou como "não compareceu".
+  // É o mesmo critério do relatório manual da academia (a chamada nem sempre é registrada).
+  const chaveUso = function (o) { return [dataISO_(o['DATA']), norm_(o['TIPO USUARIO']), String(o['IDENTIFICADOR']).trim(), hora_(o['INICIO'])].join('|'); };
+  const chamada = {};
+  fonte.presencas.forEach(function (o) {
+    const s = norm_(o['PRESENCA']);
+    if (s === 'COMPARECEU' || s === 'NAO COMPARECEU') chamada[chaveUso(o)] = s;
+  });
+  const confirmadas = fonte.reservas.filter(function (o) { return norm_(o['STATUS']) === 'CONFIRMADA'; });
+  const pres = confirmadas.filter(function (o) { return chamada[chaveUso(o)] !== 'NAO COMPARECEU'; }).map(function (o) {
     const tipo = norm_(o['TIPO USUARIO']) === 'COLABORADOR' ? 'colaborador' : 'aluno';
     return { tipo: tipo, pessoa: tipo + '|' + String(o['IDENTIFICADOR']).trim(), data: dataISO_(o['DATA']),
              ini: hora_(o['INICIO']), grupo: String(o['TURMA/SETOR'] || '').trim() || 'não informado' };
   });
+  const comChamada = confirmadas.filter(function (o) { return chamada[chaveUso(o)]; }).length;
+  const resumoChamada = {
+    reservas_confirmadas: confirmadas.length,
+    com_chamada_registrada: comChamada,
+    cobertura_pct: pct(comChamada, confirmadas.length),
+    compareceu: confirmadas.filter(function (o) { return chamada[chaveUso(o)] === 'COMPARECEU'; }).length,
+    nao_compareceu: confirmadas.length - pres.length
+  };
 
   const porPessoa = {}, dias = {}, porHora = { aluno: {}, colaborador: {} }, porDia = {}, porSerie = {}, porTurma = {}, porSetor = {};
   pres.forEach(function (p) {
@@ -487,11 +576,14 @@ function perfilDeUso_(mes) {
       const serie = n ? n + 'ª série' : 'não informada';
       porSerie[serie] = porSerie[serie] || { serie: serie, presencas: 0, pessoas: {} };
       porSerie[serie].presencas++; porSerie[serie].pessoas[p.pessoa] = true;
-      porTurma[p.grupo] = porTurma[p.grupo] || { turma: p.grupo, presencas: 0, pessoas: {} };
-      porTurma[p.grupo].presencas++; porTurma[p.grupo].pessoas[p.pessoa] = true;
+      // Agrupa grafias diferentes do mesmo nome (maiúsculas, acentos, espaços): "Coordenação" = "COORDENAÇÃO"
+      const kt = norm_(p.grupo);
+      porTurma[kt] = porTurma[kt] || { turma: p.grupo.toUpperCase(), presencas: 0, pessoas: {} };
+      porTurma[kt].presencas++; porTurma[kt].pessoas[p.pessoa] = true;
     } else {
-      porSetor[p.grupo] = porSetor[p.grupo] || { setor: p.grupo, presencas: 0, pessoas: {} };
-      porSetor[p.grupo].presencas++; porSetor[p.grupo].pessoas[p.pessoa] = true;
+      const ks = norm_(p.grupo);
+      porSetor[ks] = porSetor[ks] || { setor: p.grupo.toUpperCase(), presencas: 0, pessoas: {} };
+      porSetor[ks].presencas++; porSetor[ks].pessoas[p.pessoa] = true;
     }
   });
   const contarPessoas = function (lista) { return lista.map(function (x) { const c = Object.assign({}, x); c.pessoas = Object.keys(x.pessoas).length; return c; }); };
@@ -534,7 +626,10 @@ function perfilDeUso_(mes) {
   return {
     mes: mes,
     fonte: fonte.historico ? 'planilha operacional + histórico do ano' : 'planilha operacional',
+    criterio: 'presenças = reservas confirmadas, menos as marcadas como não compareceu na chamada',
     presencas: pres.length,
+    chamada: resumoChamada,
+    qualidade_dados: fonte.qualidade,
     pessoas: Object.keys(porPessoa).length,
     dias_com_uso: diasUso,
     media_presencas_por_dia: diasUso ? um(pres.length / diasUso) : null,
@@ -593,6 +688,8 @@ function relatorioMesHtml_(p) {
   return '<h3>Utilização de ' + nomeMes_(p.mes) + '</h3>' +
     '<p><b>Visão geral:</b> ' + p.presencas + ' presenças de ' + p.pessoas + ' pessoas diferentes (' + a.pessoas + ' alunos e ' + c.pessoas + ' colaboradores), em ' +
     p.dias_com_uso + ' dias com uso (média de ' + v(p.media_presencas_por_dia) + ' por dia). Colaboradores: ' + v(p.participacao_colaboradores_pct, '%') + ' das presenças.</p>' +
+    (p.chamada ? '<p><b>Chamada:</b> registrada em ' + v(p.chamada.cobertura_pct, '%') + ' das ' + p.chamada.reservas_confirmadas +
+      ' reservas confirmadas (' + p.chamada.nao_compareceu + ' falta(s) marcada(s)). Presenças contadas como reservas confirmadas sem falta.</p>' : '') +
     '<table border="1" cellpadding="4" cellspacing="0"><tr><th></th><th>Alunos</th><th>Colaboradores</th></tr>' +
     '<tr><td>Idas por pessoa no mês</td><td align="right">' + v(a.idas_por_pessoa) + '</td><td align="right">' + v(c.idas_por_pessoa) + '</td></tr>' +
     '<tr><td>Foram uma única vez</td><td align="right">' + v(a.uma_unica_vez_pct, '%') + '</td><td align="right">' + v(c.uma_unica_vez_pct, '%') + '</td></tr>' +

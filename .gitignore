@@ -7,3 +7,4 @@ n8n/runtime/
 testes/resultados/*.csv
 __pycache__/
 apps-script/valores-locais.md
+apps-script/*-local.gs

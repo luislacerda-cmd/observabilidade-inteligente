@@ -54,6 +54,11 @@ reserva('2026-10-02', 'ALUNO', '444', '1ª B', '14:00', 'NAO COMPARECEU', 5);
 reserva('2026-10-22', 'COLABORADOR', '9002-BIA', 'Secretaria', '18:30', 'COMPARECEU', 0.5);
 reserva('2026-10-23', 'COLABORADOR', '9002-BIA', 'Secretaria', '18:30', null, 2, 'CANCELADA');
 
+// Problemas reais de dados vistos na planilha: chamada de novembro arquivada na aba de outubro e linhas vazias.
+presOut.push(['PX', 'RX', D('2026-11-05'), 'ALUNO', '555', 'NOME FICTICIO', '3ª A', '14:00', '', 'COMPARECEU', new FD(), 'prof']);
+presOut.push(['', '', '', '', '', '', '', '', '', '', '', '']);
+presOut.push(['', '', '', '', '', '', '', '', '', '', '', '']);
+
 // Semana atual (operacional): hoje 2026-12-02 (quarta). Turma de amanhã 07:30 com 13 reservas para 12 vagas.
 const hist = { 'Reservas_2026_10': aba('Reservas_2026_10', resOut), 'Presencas_2026_10': aba('Presencas_2026_10', presOut) };
 const opRes = [R_CAB], opPres = [P_CAB];
@@ -70,7 +75,8 @@ const emails = [], envios = [];
 const ctx = {
   Date: FD, console, Logger: { log: s => console.log(s) }, Utilities, JSON, Math, Number, String, Object, Array, RegExp, isNaN,
   PropertiesService: { getScriptProperties: () => ({ getProperty: k => props[k] ?? null, setProperty: (k, v) => props[k] = v, deleteProperty: k => delete props[k] }) },
-  SpreadsheetApp: { openById: id => ({ getSheetByName: n => (id === 'OP' ? operacional : hist)[n] || null }) },
+  SpreadsheetApp: { openById: id => ({ getSheetByName: n => (id === 'OP' ? operacional : hist)[n] || null,
+                                       getSheets: () => Object.values(id === 'OP' ? operacional : hist) }) },
   UrlFetchApp: { fetch: (url, o) => { if (o && o.method === 'post') { envios.push(JSON.parse(o.payload)); return { getResponseCode: () => 202 }; } return { getResponseCode: () => 200, getContentText: () => '<title>Academia Anglo Morumbi</title>' }; } },
   MailApp: { getRemainingDailyQuota: () => 1400, sendEmail: m => emails.push(m) },
   ContentService: { createTextOutput: s => ({ setMimeType: () => s }), MimeType: { JSON: 'json' } },
@@ -97,10 +103,16 @@ ok(p.colaboradores.reservas_menos_1h_pct === 20, `colaboradores < 1 h = 1 de 5 =
 ok(p.alunos.horarios_pico[0].inicio === '14:00' && p.alunos.horarios_pico[0].presencas === 3, `pico alunos 14:00 com 3 (veio ${JSON.stringify(p.alunos.horarios_pico[0])})`);
 ok(p.colaboradores.horarios_pico[0].media_por_aula === 1.3, `18:30: 5 presenças em 4 dias = 1,3 por aula (veio ${p.colaboradores.horarios_pico[0].media_por_aula})`);
 ok(p.alunos_por_serie[0].serie === '2ª série' && p.alunos_por_serie[0].presencas === 4 && p.alunos_por_serie[0].pessoas === 2, `2ª série: 4 presenças de 2 alunos (veio ${JSON.stringify(p.alunos_por_serie[0])})`);
-ok(p.colaboradores_por_setor[0].setor === 'Educação Infantil' && p.colaboradores_por_setor[0].presencas === 4, 'setor com maior adesão = Educação Infantil (4)');
+ok(p.colaboradores_por_setor[0].setor === 'EDUCAÇÃO INFANTIL' && p.colaboradores_por_setor[0].presencas === 4, 'setor com maior adesão = Educação Infantil (4)');
 ok(p.dia_da_semana[0].dia === 'quinta', `dia de maior movimento = quinta (veio ${p.dia_da_semana[0].dia})`);
 ok(p.horarios_compartilhados.length === 0, 'alunos e colaboradores sem horário compartilhado');
 ok(!JSON.stringify(p).includes('NOME FICTICIO') && !JSON.stringify(p).includes('111') && !JSON.stringify(p).includes('9001'), 'nenhum nome ou identificador no resultado (LGPD)');
+ok(p.chamada.reservas_confirmadas === 11 && p.chamada.com_chamada_registrada === 11 && p.chamada.nao_compareceu === 1,
+   `chamada: 11 confirmadas, 11 com chamada, 1 falta (veio ${JSON.stringify(p.chamada)})`);
+ok(p.qualidade_dados.linhas_vazias === 2 && p.qualidade_dados.registros_de_outro_mes === 1,
+   `qualidade: 2 linhas vazias e 1 chamada de outro mês na aba de outubro (veio ${JSON.stringify(p.qualidade_dados)})`);
+const pNov = vm.runInContext("perfilDeUso_('2026-11')", ctx);
+ok(pNov.chamada.com_chamada_registrada === 0 && pNov.presencas === 0, 'chamada de novembro arquivada em outubro não vira presença sem reserva');
 
 console.log('\n== diagnosticar_() na semana de 30/11 a 04/12');
 const d = vm.runInContext('diagnosticar_()', ctx);
