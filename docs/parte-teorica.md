@@ -1,7 +1,7 @@
 # Observabilidade Inteligente: monitoramento de uma aplicação low-code com RAG, MCP e agentes de IA
 
-**Aluno(a):** [NOME COMPLETO] · **RA:** [RA] · **Curso:** [CURSO]
-**Disciplina:** Métricas e Monitoramento de Aplicações Low Code · **Instituição:** UniFECAF · **Data:** novembro de 2026
+**Aluno:** Luis Henrique Lacerda · **RA:** 115120 · **Curso:** Graduação Tecnológica em Inteligência Artificial e Automação Digital
+**Disciplina:** Métricas e Monitoramento de Aplicações Low Code · **Instituição:** UniFECAF · **Data:** dezembro de 2026
 **Repositório:** https://github.com/luislacerda-cmd/observabilidade-inteligente · **Vídeo:** [LINK DO VÍDEO]
 
 ## 1. Contextualização do desafio
@@ -12,7 +12,7 @@ A aplicação tem duas partes. Um web app público permite que alunos e colabora
 
 Como toda aplicação low-code, porém, ela não oferece observabilidade. Quando a gravação de uma reserva falha, o erro é registrado só no log interno do Apps Script, que ninguém acompanha. O aluno vê uma mensagem genérica e desiste. Ninguém é avisado se o link sai do ar por causa de uma implantação nova, se um cabeçalho da planilha é renomeado e o agendamento para de listar horários, ou se a cota diária de e-mail do Google acaba e as confirmações deixam de chegar. Também passam despercebidos problemas operacionais com impacto direto no objetivo do sistema, que é fazer a vaga chegar a quem vai treinar: a chamada que não foi feita, faltas recorrentes, turmas com mais reservas do que vagas depois de uma mudança de capacidade e o fechamento mensal esquecido.
 
-A análise de uso também depende de especialistas. Em 6 de novembro de 2026, a professora responsável pela academia enviou à coordenação um relatório de utilização de outubro, elaborado à mão a partir dos registros de presença do aplicativo. Os números mostram que o sistema é usado de verdade e apontam um problema de negócio relevante:
+A análise de uso também depende de especialistas. Em 6 de novembro de 2026, a professora responsável pela academia enviou à coordenação um relatório de utilização de outubro, elaborado à mão a partir dos registros do aplicativo. Os números mostram que o sistema é usado de verdade e apontam um problema de negócio relevante:
 - 190 presenças de 50 pessoas no mês;
 - colaboradores com 71% das presenças e 5,6 idas por pessoa, contra 2,2 dos alunos;
 - 58% dos alunos foram uma única vez;
@@ -132,14 +132,42 @@ A planilha tem dados de alunos, muitos menores de idade. Por isso o projeto segu
 
 Cada pedido é registrado e só é executado depois que um responsável aprova no Telegram. O pedido expira em uma hora. Cancelar reservas ou mudar horários continua sendo tarefa da coordenação, no Painel Administrativo. Isso segue a recomendação do OWASP sobre excesso de autonomia em aplicações com LLM: a IA amplia a capacidade de análise, mas a decisão continua humana e auditável.
 
-## 6. Reflexão final
+## 6. Resultados no funcionamento real
+
+Em 1º de dezembro de 2026, a solução foi posta para funcionar com todos os serviços reais: Supabase, Gemini, Telegram e a planilha da academia, esta só para leitura. As evidências estão na pasta `docs/evidencias` do repositório.
+
+**O perfil automático reproduziu o relatório manual.** Calculado pelo monitor a partir da planilha de histórico, o perfil de outubro bateu com o relatório da professora:
+- 190 presenças de 50 pessoas (26 alunos e 24 colaboradores), em 19 dias;
+- 2,2 e 5,6 idas por pessoa; 58% e 29% foram uma única vez;
+- 73% e 32% das reservas feitas com menos de uma hora de antecedência (o relatório trazia 31%);
+- picos às 14h e 17h para alunos e às 18h30 para colaboradores.
+
+O que levava horas de trabalho manual passou a sair em segundos.
+
+**O monitor encontrou problemas que ninguém tinha visto.** Na primeira tentativa, o perfil mostrou zero presenças. A investigação, feita com uma função que lê apenas cabeçalhos e contagens, revelou:
+- nenhuma das 190 reservas de outubro teve a chamada registrada (o relatório manual, na prática, contou reservas);
+- 45 chamadas de novembro tinham sido arquivadas na aba de outubro;
+- 138 linhas vazias e um cabeçalho duplicado na mesma aba.
+
+Isso é observabilidade aplicada aos dados, e não só à infraestrutura. O monitor passou a calcular a cobertura da chamada e a qualidade das abas, e a correção foi deixada com a equipe responsável, sem alterar a produção.
+
+**Qualidade do agente.** Na avaliação automática com 13 perguntas, incluindo uma tentativa de injeção de prompt e uma pergunta fora do escopo, o agente acertou 11 (85%, meta de 80%). O tempo médio foi de 2,5 s, com p95 de 3,5 s, e a similaridade média da recuperação ficou em 0,70. As duas falhas foram de escolha de fonte, e não de conteúdo errado. Em uma, com a ocupação quase zerada do início de dezembro, o agente tratou o número baixo como falta de dados. Na outra, respondeu certo pelo documento do RAG sem chamar a ferramenta de perfil. As duas viraram ajustes de prompt.
+
+**O teste real também expôs falhas, e o desenho as absorveu.** O modelo de IA inicialmente escolhido havia sido descontinuado para contas novas. A classificação por regra manteve o fluxo funcionando até a troca do modelo. Também apareceram:
+- incompatibilidade de transporte entre o cliente e o servidor MCP;
+- formatação de mensagens recusada pelo Telegram;
+- um indicador de tempo distorcido pela espera das aprovações humanas, que passou a ficar fora da média (5,2 s, com p95 de 13,4 s).
+
+Cada problema foi registrado, corrigido e revalidado. O ciclo completo também funcionou: o agente pediu o descarte de um incidente de teste, o pedido foi aprovado no Telegram e só então executado.
+
+## 7. Reflexão final
 
 O protótipo mostra que é possível dar a uma aplicação low-code em uso real um nível de observabilidade comparável ao de sistemas maiores, usando apenas ferramentas gratuitas e sem mudar uma linha do sistema em produção. A evolução para um ambiente real passaria por seis frentes:
 - **Infraestrutura:** hospedar o n8n com domínio e HTTPS próprios e usar um modelo de IA com contrato que garanta que os dados não sejam usados para treino.
 - **Novas fontes de dados:** enviar ao n8n as exceções do próprio agendamento, com uma linha no tratamento de erro, e monitorar com o mesmo modelo outras aplicações low-code do colégio, como o almoxarifado.
 - **Agentes especializados:** um agente de capacidade que sugira abrir turmas nos horários que lotam com frequência e um que acompanhe faltas recorrentes, ambos sujeitos à mesma aprovação humana.
 - **Integrações:** lembrete automático aos alunos na véspera do treino, para reduzir faltas e as reservas de última hora, e abertura de chamados no sistema de suporte.
-- **Engajamento:** o relatório de outubro mostrou que a principal dificuldade é a adesão dos alunos, sobretudo da 1ª série. O perfil de uso mensal permite medir o efeito das ações de engajamento mês a mês.
+- **Engajamento e qualidade dos dados:** o relatório de outubro mostrou que a principal dificuldade é a adesão dos alunos, sobretudo da 1ª série. O perfil de uso mensal permite medir o efeito das ações de engajamento mês a mês. Para medir a presença real, e não só as reservas, o primeiro passo é garantir o registro da chamada, que o monitor agora acompanha.
 - **Monitoramento avançado:** detecção de anomalias na demanda, avaliação automática das respostas por outro modelo (*LLM-as-judge*) e metas de nível de serviço com orçamento de erro.
 
 O principal aprendizado é que o valor não está no chatbot isolado. Ele está no ciclo completo: coletar, recuperar contexto, classificar, recomendar, pedir aprovação, agir e medir. É esse ciclo que transforma dados dispersos em inteligência operacional.
