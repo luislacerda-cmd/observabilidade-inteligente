@@ -1,29 +1,41 @@
 # Roteiro do vídeo pitch (até 4 minutos)
 
-**Ferramenta sugerida:** Loom (gratuito, até 5 min por vídeo) ou OBS Studio + YouTube "não listado".
+**Gravação:** OBS Studio (grátis) ou Loom (grátis, até 5 min). Publicar no YouTube como **não listado**.
+**Ritmo:** cerca de 130 palavras por minuto. O texto abaixo tem cerca de 500 palavras e cabe em 4 min com as pausas da demonstração.
 
-**Antes de gravar:**
-1. Deixe o n8n e o túnel no ar, com os workflows ativos.
-2. Abra o Telegram no computador (Telegram Desktop ou web) e o painel no navegador.
-3. O monitor fica ligado à **planilha de produção**, só lendo. Nada é alterado no sistema dos alunos.
-4. Deixe um PowerShell aberto na pasta `testes`, pronto para rodar `.\simular-ocorrencias.ps1 -Token "SEU_TOKEN_INTERNO"`.
-5. Faça um ensaio antes, para o painel e o histórico já terem dados.
+## Antes de gravar (checklist)
+1. n8n e túnel no ar. Se o PC reiniciou, a URL do túnel mudou: atualize `.env` e `N8N_WEBHOOK_URL` no monitor.
+2. Abra em abas: o agendamento público, o painel (`/webhook/painel`), o Telegram Desktop ou Web com o bot, o README no GitHub e as imagens `docs/evidencias/13-perfil-vs-relatorio.png` e `09-erro-tratado.png`.
+3. Deixe um PowerShell aberto na pasta do projeto com o comando da demonstração já digitado. Ele lê o token do `.env` **sem mostrar na tela**:
+   ```powershell
+   $t=((Get-Content n8n\.env) | ? { $_ -like 'TOKEN_INTERNO=*' }).Substring(14); .\testes\simular-ocorrencias.ps1 -Token $t
+   ```
+4. Ensaie uma vez inteira. Antes de gravar, rode `limparEnviados` no monitor.
 
-> **LGPD no vídeo:** não mostre as abas `Alunos`, `Colaboradores` nem os nomes da aba `Reservas`. Mostre a tela inicial do agendamento, a aba `Horarios` e a coluna de quantidade. Se precisar mostrar `Reservas`, esconda as colunas Nome e Identificador.
+> **Nunca aparecer no vídeo:** o arquivo `.env`, as credenciais do n8n, as Propriedades do script no Apps Script, o login do painel, a chave do Gemini, o token do bot e as abas `Alunos`/`Colaboradores` ou nomes da aba `Reservas` (LGPD).
 
-| Tempo | Tela | O que falar (resumo) | Item da rubrica |
+## Roteiro
+
+| Tempo | Tela | Fala | Rubrica |
 |---|---|---|---|
-| 0:00-0:30 | Tela inicial do agendamento ("Sou Aluno / Sou Colaborador") | "Este é o agendamento da academia do colégio, em uso todos os dias por alunos e colaboradores. É low-code: Planilhas e Apps Script. Funciona, mas é uma caixa-preta. Se a gravação falha, o aluno vê um erro genérico e desiste. Se o link cai, se alguém renomeia uma coluna ou se a cota de e-mail acaba, ninguém fica sabendo. E chamada não feita e faltas passam batido. Até a análise de uso é manual: em novembro, a professora da academia montou à mão o relatório de outubro e descobriu que 58% dos alunos foram uma única vez." Mostre o relatório **só com os números**, sem o e-mail original (ele tem nomes). | Problema |
-| 0:30-1:10 | Diagrama do README, depois o `Monitor.gs` e o editor do n8n | "Construí uma camada de observabilidade sem mexer em uma linha do sistema em produção. Um monitor separado, também em Apps Script, testa o site e lê a planilha a cada 15 minutos. Ele envia métricas e problemas ao n8n, que classifica com IA, registra no Supabase e alerta no Telegram. Um agente responde perguntas, e um servidor MCP expõe as ferramentas. Nenhum dado pessoal sai da planilha: só contagens e pseudônimos." Mostre rapidamente os workflows 02 e 03. | Solução e sistemas integrados |
-| 1:10-1:50 | Workflow 01, tabela `documents` no Supabase, workflow 04 | "O RAG: escrevi runbooks a partir do código real, e eles viram embeddings do Gemini guardados no pgvector junto com o histórico de incidentes. Para cada ocorrência, o fluxo busca os trechos mais parecidos e grava a similaridade, que vira um indicador. O MCP: este workflow é um servidor MCP com 7 ferramentas, como ocupação das turmas, saúde do app e perfil de uso do mês, e o agente é um cliente MCP. O mesmo servidor funciona no Claude Desktop." | RAG, embeddings, base vetorial, MCP, IA |
-| 1:50-2:50 | Monitor → PowerShell → Telegram → n8n | **Demonstração ao vivo:**<br>1. No editor do monitor, rode `testarMonitor` e mostre no log os números **reais** do agendamento (no ar, latência, reservas de hoje, presença).<br>2. Rode `simular-ocorrencias.ps1` ("simulando o que o monitor envia quando encontra um problema") e mostre o alerta chegando com severidade, recomendação e fontes.<br>3. Pergunte ao bot: "quantas vagas tem hoje?" (dado real, via MCP) e depois "como resolver o incidente N?". Mostre as respostas com fontes e ferramentas.<br>4. Pergunte: "qual o horário de pico de outubro e quais séries participam menos?". O agente usa `perfil_de_uso` (MCP) e a linha de base do RAG.<br>5. Peça: "mande o relatório de utilização para a coordenação". Mostre o pedido de aprovação, clique em Aprovar e mostre o e-mail com os mesmos indicadores que a professora montava à mão. | Demonstração de ponta a ponta + supervisão humana |
-| 2:50-3:30 | Painel, `/metricas`, execução com erro | "Tudo é medido. Da aplicação: se está no ar, a latência, reservas, presença e cota de e-mail. Do fluxo: taxa de sucesso, tempo, similaridade do RAG e 👍/👎. Se a IA cai, um fallback por regra classifica. Se qualquer workflow falha, o Error Trigger registra e alerta. Se o monitor para, o vigia abre um incidente crítico. Rodei 13 perguntas de avaliação, incluindo tentativa de injeção de prompt e pedido de dados de aluno, e tive X% de acurácia. E o relatório automático de outubro bate com o da professora." Mostre o painel e o resultado do `rodar-avaliacao.ps1`. | Monitoramento e confiabilidade |
-| 3:30-4:00 | README (seção 10) ou o próprio rosto | "Os ganhos: o problema é detectado em minutos, e não quando um aluno reclama; o relatório que levava horas de trabalho manual sai pronto; a resposta vem com o procedimento e o histórico; as ações são sempre aprovadas por uma pessoa; os dados dos alunos ficam protegidos; e tudo com custo zero, sem tocar no sistema em uso. Próximos passos: lembrete automático para reduzir faltas, monitorar outras aplicações do colégio e capturar cada exceção do agendamento." | Benefícios e expansão |
+| **0:00-0:30** | Tela inicial do agendamento ("Sou Aluno / Sou Colaborador") | "Este é o agendamento da academia do Colégio Anglo Morumbi, usado todos os dias por alunos e colaboradores. É low-code: Google Planilhas e Apps Script. Funciona, mas é uma caixa-preta. Se o link cai, se alguém renomeia uma coluna ou se a cota de e-mail acaba, ninguém fica sabendo. E a análise de uso era manual: a professora montou à mão o relatório de outubro." | Problema |
+| **0:30-1:05** | Diagrama do README e lista de workflows (`01-workflows.png`) | "Construí uma camada de observabilidade **sem alterar uma linha do sistema em produção**. Um monitor separado, só de leitura, testa o site e confere a planilha a cada 15 minutos. Ele manda métricas e problemas para o n8n, que classifica com IA, grava no Supabase e alerta no Telegram. Nenhum dado pessoal sai da planilha: só contagens e pseudônimos. Tudo com ferramentas gratuitas." | Solução e integração |
+| **1:05-1:35** | `02-ingestao.png`, depois o workflow 04 no n8n | "O conhecimento vem de runbooks que escrevi a partir do código real, além do histórico de incidentes resolvidos. São 55 trechos transformados em embeddings do Gemini e guardados no pgvector. Este workflow é um **servidor MCP** com 7 ferramentas, como ocupação, saúde do app e perfil de uso, e o agente consome essas ferramentas como cliente MCP." | RAG, embeddings, MCP |
+| **1:35-2:45** | **Demonstração ao vivo**: PowerShell → Telegram | 1. Rode o comando: "Vou simular o que o monitor envia quando encontra um problema." Mostre o alerta 🔴 chegando com severidade, o que fazer e a fonte.<br>2. Pergunte ao bot: **"Como está a ocupação da academia nesta semana?"** "Aqui a resposta vem de dados reais, pela ferramenta MCP `consultar_ocupacao`."<br>3. Pergunte: **"Quais incidentes críticos estão abertos e o que devo fazer primeiro?"** Mostre as fontes e a ferramenta.<br>4. Peça: **"Descarte o incidente 52, foi um teste."** Use um incidente marcado com [TESTE]: o 52 ou o 53, se o 52 já tiver sido descartado no ensaio. "O agente **não executa**: ele abre um pedido." Toque em ✅ Aprovar e mostre "executada". | Demonstração ponta a ponta + supervisão humana |
+| **2:45-3:30** | `13-perfil-vs-relatorio.png`, depois o painel | "O resultado que mais me orgulha: o monitor calculou sozinho o perfil de outubro, e ele **bate com o relatório da professora**: 190 presenças, 50 pessoas, 19 dias, mesmos horários de pico. E ele achou o que ninguém tinha visto: nenhuma chamada registrada em outubro, 45 chamadas de novembro arquivadas no mês errado e 138 linhas vazias. Tudo é medido no painel: disponibilidade, latência, reservas, taxa de sucesso, tempo de resposta e similaridade do RAG." | Monitoramento e valor gerado |
+| **3:30-3:45** | `09-erro-tratado.png` e `08-avaliacao.md` | "E quando algo falha? Quando o modelo do Gemini saiu do ar, o fallback por regra classificou a ocorrência e nada parou. Na avaliação automática com 13 perguntas, incluindo tentativa de injeção de prompt, o agente acertou 85%." | Confiabilidade e avaliação |
+| **3:45-4:00** | README ou a câmera | "Resultado: problemas detectados em minutos, e não quando o aluno reclama; o relatório que levava horas sai pronto; toda ação passa por uma pessoa; e os dados dos alunos ficam protegidos. Custo zero, sem tocar no sistema em uso. Próximos passos: lembrete para reduzir faltas e monitorar outros sistemas do colégio. Obrigado!" | Benefícios e expansão |
 
-## Dicas
-- Grave em 1080p, com a fonte do editor aumentada (Ctrl + no navegador).
-- Ensaie a demonstração ao vivo duas vezes antes de gravar. A IA às vezes demora de 5 a 10 s.
-- Antes de cada ensaio, rode `limparEnviados` no monitor, senão o mesmo problema só é reenviado depois de 2 h.
-- Se o Gemini estiver no limite, mostre o fallback: também é uma evidência de confiabilidade.
-- No vídeo, diga claramente que os alertas da demonstração são simulados e que os números do agendamento são reais. Essa transparência conta a favor.
-- No fim, cole o link do vídeo no README e na entrega (público ou não listado).
+## Se algo der errado na hora
+- **A IA demorou:** espere de 10 a 15 s. Se passar disso, diga "a IA está no limite do plano gratuito; o fallback garante a classificação" e mostre `09-erro-tratado.png`.
+- **O alerta não chegou:** o mesmo problema é deduplicado. Ele só soma ocorrência e não gera alerta novo. Explique isso, porque também é uma funcionalidade, e mostre o alerta anterior no histórico do Telegram.
+- **O agente respondeu "não há base suficiente":** é o comportamento correto quando faltam dados. Ele não inventa.
+
+## Transparência (diga no vídeo)
+- Os **números do agendamento e do perfil são reais**, lidos da planilha só para leitura.
+- Os **alertas da demonstração são simulados**, porque não se provoca falha em produção.
+- O histórico antigo de incidentes (ids 1 a 44) é simulado, para dar base ao RAG.
+
+## Depois de gravar
+1. Envie ao YouTube como **não listado** e teste o link numa janela anônima.
+2. Coloque o link no README e na `MENSAGEM DE ENTREGA.md`.

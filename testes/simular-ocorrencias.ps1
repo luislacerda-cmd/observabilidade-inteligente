@@ -6,7 +6,8 @@
 
 param(
     [Parameter(Mandatory = $true)][string]$Token,
-    [string]$Url = 'http://localhost:5678/webhook/ocorrencia'
+    [string]$Url = 'http://localhost:5678/webhook/ocorrencia',
+    [switch]$ComMetricas   # envia heartbeat com métricas fictícias (só para testar o registro de heartbeat)
 )
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
@@ -35,10 +36,16 @@ $metricas = @{
     eventos_detectados = 3; erros = 0
 }
 
-# 1) Heartbeat com problemas de dados e de operação
+# Os envios abaixo são do tipo "evento" (sem métricas), para não sobrescrever no painel as métricas
+# REAIS que o monitor manda a cada 15 min. Use -ComMetricas para testar também o heartbeat (ambiente de teste).
+# O evento crítico ganha uma chave nova a cada rodada, então o alerta chega mesmo que o incidente anterior siga aberto.
+$rodada = Get-Date -Format 'yyyyMMdd-HHmm'
+$tipoEnvio = if ($ComMetricas) { 'heartbeat' } else { 'evento' }
+
+# 1) Problemas de dados e de operação
 #    (as duas turmas com excesso viram UM incidente agrupado)
-Enviar '1. heartbeat + problemas detectados' @{
-    tipo = 'heartbeat'; origem = 'monitor-academia'; aplicacao = 'academia'; metricas = $metricas
+$corpo1 = @{
+    tipo = $tipoEnvio; origem = 'monitor-academia'; aplicacao = 'academia'
     eventos = @(
         @{ tipo_evento = 'excesso_capacidade'; chave = "excesso_capacidade:$(& $iso $amanha)|ALUNO|07:30"
            mensagem = "Turma de $(& $br $amanha) às 07:30 (aluno) com 14 reservas para 12 vagas"
@@ -54,13 +61,15 @@ Enviar '1. heartbeat + problemas detectados' @{
            dados = @{ faltas = 41; compareceu = 70; limite_pct = 30 } }
     )
 }
+if ($ComMetricas) { $corpo1.metricas = $metricas }
+Enviar '1. problemas detectados (agrupamento)' $corpo1
 Start-Sleep -Seconds 20
 
 # 2) Problema crítico: cabeçalho da aba Horarios renomeado (o agendamento para de listar horários)
 Enviar '2. estrutura inválida (crítico)' @{
-    tipo = 'heartbeat'; origem = 'monitor-academia'; metricas = ($metricas + @{})
-    eventos = @(@{ tipo_evento = 'estrutura_invalida'; chave = 'estrutura_invalida:horarios'
-        mensagem = 'A aba Horarios não tem os cabeçalhos TIPO USUARIO, INICIO, FIM, CAPACIDADE e ATIVO. O agendamento deixa de listar horários.'
+    tipo = 'evento'; origem = 'monitor-academia'
+    eventos = @(@{ tipo_evento = 'estrutura_invalida'; chave = "estrutura_invalida:horarios:$rodada"
+        mensagem = '[SIMULAÇÃO] A aba Horarios não tem os cabeçalhos TIPO USUARIO, INICIO, FIM, CAPACIDADE e ATIVO. O agendamento deixa de listar horários.'
         dados = @{ cabecalhos = @('TIPO USUARIO', 'INICIO', 'FIM', 'CAPACIDADE MAX.', 'ATIVO') } })
 }
 Start-Sleep -Seconds 10
@@ -68,8 +77,8 @@ Start-Sleep -Seconds 10
 # 3) O mesmo problema de novo: deve SOMAR ocorrência, sem novo incidente nem novo alerta
 Enviar '3. mesmo problema (deduplicação)' @{
     tipo = 'evento'; origem = 'monitor-academia'
-    eventos = @(@{ tipo_evento = 'estrutura_invalida'; chave = 'estrutura_invalida:horarios'
-        mensagem = 'A aba Horarios não tem os cabeçalhos TIPO USUARIO, INICIO, FIM, CAPACIDADE e ATIVO. O agendamento deixa de listar horários.'; dados = @{} })
+    eventos = @(@{ tipo_evento = 'estrutura_invalida'; chave = "estrutura_invalida:horarios:$rodada"
+        mensagem = '[SIMULAÇÃO] A aba Horarios não tem os cabeçalhos TIPO USUARIO, INICIO, FIM, CAPACIDADE e ATIVO. O agendamento deixa de listar horários.'; dados = @{} })
 }
 
 # 4) Informativo: turma lotada hoje (deve ser baixa, sem alerta no Telegram)
