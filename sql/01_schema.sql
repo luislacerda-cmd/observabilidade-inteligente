@@ -141,8 +141,9 @@ returns table (
     count(*) filter (where e.status = 'falha'),
     count(*) filter (where e.status = 'sem_contexto'),
     round(100.0 * count(*) filter (where e.status = 'sucesso') / nullif(count(*),0), 1),
-    round(avg(e.duracao_ms)),
-    percentile_disc(0.95) within group (order by e.duracao_ms),
+    -- tempo de resposta do sistema: a aprovação fica fora porque a maior parte dela é espera humana (até 1 h)
+    round(avg(e.duracao_ms) filter (where e.workflow <> 'aprovacao')),
+    percentile_disc(0.95) within group (order by e.duracao_ms) filter (where e.workflow <> 'aprovacao'),
     round(avg(e.rag_top_score), 3),
     round(100.0 * count(*) filter (where e.feedback = 1) / nullif(count(e.feedback),0), 1),
     count(e.feedback),

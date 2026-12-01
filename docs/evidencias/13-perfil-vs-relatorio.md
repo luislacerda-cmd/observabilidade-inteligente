@@ -28,4 +28,4 @@ O primeiro cálculo deu 0 presenças, porque lia apenas a chamada. A investigaç
 | Linhas vazias na aba `Presencas_2026_10` | **138** | Aba inflada; contagens por linha ficam erradas |
 | Cabeçalho duplicado | `ID RESERVA` aparece 2 vezes em `Presencas_2026_10` | Leituras por nome de coluna podem pegar a coluna errada |
 
-Esses pontos foram levados à equipe responsável. A planilha de produção **não foi alterada** pelo monitor. Desde então, o perfil passou a trazer os blocos `chamada` (cobertura) e `qualidade_dados`. Além disso, o monitor procura a chamada em todas as abas `Presencas_*` do ano, pela data, e agrupa setores e turmas escritos de formas diferentes, como "Coordenação" e "COORDENAÇÃO".
+O monitor só aponta esses problemas: a planilha de produção **não foi alterada**, e a correção fica com a equipe responsável pelo fechamento mensal. Desde então, o perfil passou a trazer os blocos `chamada` (cobertura) e `qualidade_dados`. Além disso, o monitor procura a chamada em todas as abas `Presencas_*` do ano, pela data, e agrupa setores e turmas escritos de formas diferentes, como "Coordenação" e "COORDENAÇÃO".

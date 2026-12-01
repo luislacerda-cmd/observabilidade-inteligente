@@ -352,18 +352,30 @@ Em `claude_desktop_config.json`:
 
 > Os prints ficam em [`docs/evidencias/`](docs/evidencias). A lista do que capturar está em [`docs/evidencias/LEIA-ME.md`](docs/evidencias/LEIA-ME.md).
 
+Testes de 01/12/2026, com os serviços reais: Supabase, Gemini, Telegram e a planilha da Academia, só para leitura.
+
 | # | Evidência | Arquivo |
 |---|---|---|
-| 1 | Os 6 workflows no editor do n8n | `docs/evidencias/01-workflows.png` |
-| 2 | Execução do workflow 01 (trechos gravados) e a tabela `documents` no Supabase | `02-ingestao.png` |
-| 3 | Alerta de incidente no Telegram, com recomendação e fontes | `03-alerta.png` |
-| 4 | Pergunta ao agente, com resposta, fontes, ferramentas MCP e botões 👍/👎 | `04-agente.png` |
-| 5 | Pedido de aprovação ✅/❌ e a mensagem de resultado | `05-aprovacao.png` |
-| 6 | `/metricas` no Telegram | `06-metricas.png` |
-| 7 | Painel web (bloco Academia + bloco fluxo) | `07-painel.png` |
-| 8 | Saída do `rodar-avaliacao.ps1` | `08-avaliacao.png` |
-| 9 | Execução com erro tratada (fallback ou Error Trigger) | `09-erro-tratado.png` |
-| 10 | Log do `testarMonitor` no Apps Script com as métricas reais | `12-monitor-apps-script.png` |
+| 1 | Os 6 workflows, os ativos e as execuções | [01-workflows.png](docs/evidencias/01-workflows.png) |
+| 2 | Base vetorial: 55 trechos com embeddings na tabela `documents` | [02-ingestao.png](docs/evidencias/02-ingestao.png) |
+| 3 | Alerta de incidente crítico no Telegram, classificado pela IA, com runbook | [03-alerta.png](docs/evidencias/03-alerta.png) |
+| 4 | Resposta do agente com fontes, ferramenta MCP e botões 👍/👎 | [04-agente.png](docs/evidencias/04-agente.png) |
+| 5 | Pedido de aprovação ✅/❌ → aprovado → executado | [05-aprovacao.png](docs/evidencias/05-aprovacao.png) |
+| 6 | `/metricas` no Telegram | [06-metricas.png](docs/evidencias/06-metricas.png) |
+| 7 | Painel web: bloco Academia e bloco do fluxo | [07-painel.png](docs/evidencias/07-painel.png) |
+| 8 | Avaliação automática: **85% de acerto**, p95 de 3,5 s, e análise das falhas | [08-avaliacao.md](docs/evidencias/08-avaliacao.md) |
+| 9 | Erro tratado: Gemini fora → fallback por regra → incidente gravado | [09-erro-tratado.png](docs/evidencias/09-erro-tratado.png) |
+| 10 | Tabela `incidentes`: classificação por IA ou regra, ocorrências e status | [11-supabase-incidentes.png](docs/evidencias/11-supabase-incidentes.png) |
+| 11 | Monitor da Academia com as métricas reais | [12-monitor-apps-script.png](docs/evidencias/12-monitor-apps-script.png) |
+| 12 | **Perfil automático = relatório manual da professora**, e os problemas de dados encontrados | [13-perfil-vs-relatorio.png](docs/evidencias/13-perfil-vs-relatorio.png) · [análise](docs/evidencias/13-perfil-vs-relatorio.md) |
+| 13 | 33 testes automáticos do monitor | [14-teste-monitor.md](docs/evidencias/14-teste-monitor.md) |
+| 14 | Validação técnica e os 5 problemas encontrados e corrigidos no teste real | [validacao-n8n.md](docs/evidencias/validacao-n8n.md) |
+
+![Painel de observabilidade](docs/evidencias/07-painel.png)
+
+![Perfil automático x relatório manual](docs/evidencias/13-perfil-vs-relatorio.png)
+
+![Execução com erro tratado](docs/evidencias/09-erro-tratado.png)
 
 ### Exemplos de entrada e saída
 
