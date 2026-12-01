@@ -41,10 +41,27 @@ Caminho executado:
 
 A execução parou nesse último nó com "Connection refused", porque o Postgres de teste não existe. O fluxo funcionou até o primeiro acesso ao banco.
 
-## O que falta validar (depende das contas reais)
-- Gravação no Supabase, busca vetorial e embeddings do Gemini.
-- Classificação pela IA e o agente com as ferramentas MCP.
-- Mensagens e aprovação no Telegram.
-- Chamadas à API do Monitor da Academia.
+## 5. Teste com os serviços reais (01/12/2026)
+Supabase, Gemini e Telegram de verdade; credenciais ligadas aos nós pela CLI do n8n.
 
-Essas evidências entram nos prints listados em [LEIA-ME.md](LEIA-ME.md) depois de configurar as credenciais (README, seção 6).
+| Teste | Resultado |
+|---|---|
+| Workflow 01 (ingestão) | 10 runbooks + 11 grupos do histórico → **55 trechos** com embeddings no pgvector |
+| Webhook 02 sem token / painel sem senha / MCP sem token | **403 / 401 / 403** |
+| Ocorrência nova (`app_indisponivel`, simulada) | IA classificou **crítica · disponibilidade**, gravou o incidente e alertou no Telegram |
+| Mesma ocorrência repetida | Deduplicada: soma `ocorrencias`, sem novo alerta |
+| Servidor MCP (`/mcp/academia`) | `initialize` e `tools/list` com as **7 ferramentas** |
+| Pergunta ao agente (Telegram) | Usou `listar_incidentes` (MCP) + runbooks; resposta com diagnóstico, causa, passos e fontes em ~10 s |
+| "Descarte o incidente 51" | Agente chamou `solicitar_acao` → pedido #1 com ✅/❌ → aprovado → incidente descartado e confirmação no Telegram |
+
+### Problemas encontrados e corrigidos neste teste
+1. **Modelo descontinuado:** `gemini-2.5-flash` deixou de ser liberado para contas novas (HTTP 404). O fallback por regra manteve o fluxo funcionando; o modelo passou a ser `gemini-3.5-flash-lite`.
+2. **Mensagens do Telegram recusadas** ("can't parse entities"): o nó usa Markdown por padrão e nomes como `estrutura_invalida` quebram a formatação. Passou a usar HTML com escape automático (e escape de Markdown no pedido de aprovação, que o n8n sempre envia em Markdown).
+3. **Agente sem ferramentas:** o MCP Server Trigger v1 só aceita SSE; o cliente usa HTTP Streamable. O servidor foi atualizado para a v2.
+4. **Resposta vazia marcada como sucesso:** o erro do sub-nó chegou pela saída normal do agente. *Avaliar resposta* agora trata resposta vazia ou com erro como **falha** e avisa o usuário.
+5. **Falha de rede momentânea com o Telegram:** os envios agora tentam de novo até 3 vezes.
+
+## O que falta validar
+- Chamadas à API do Monitor da Academia (depende da instalação do `Monitor.gs` no Apps Script).
+
+Os prints estão listados em [LEIA-ME.md](LEIA-ME.md).

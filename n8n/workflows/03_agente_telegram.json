@@ -244,7 +244,7 @@
     },
     {
       "parameters": {
-        "modelName": "models/gemini-2.5-flash",
+        "modelName": "models/gemini-3.5-flash-lite",
         "options": {
           "temperature": 0.2,
           "maxOutputTokens": 1500
@@ -292,7 +292,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Mede a execução e decide o status (sucesso / sem_contexto)\nconst ctx = $('Montar contexto').first().json;\nlet resposta = String($json.output || '').replace(/\\*\\*/g, '').replace(/^#+\\s*/gm, '').trim();\nconst passos = $json.intermediateSteps || [];\nconst ferramentas = [...new Set(passos.map(p => p.action?.tool).filter(Boolean))];\nconst semBase = /^não há base suficiente/i.test(resposta);\nconst status = (semBase || (ctx.contexto_insuficiente && ferramentas.length === 0)) ? 'sem_contexto' : 'sucesso';\nif (ctx.fontes.length && !semBase) resposta += `\\n\\n📚 Fontes: ${ctx.fontes.join(', ')}`;\nif (ferramentas.length) resposta += `\\n🔧 Ferramentas: ${ferramentas.join(', ')}`;\nreturn [{ json: { ...ctx, resposta: resposta.slice(0, 3800), status, ferramentas: ferramentas.join(', '), duracao_ms: Date.now() - ctx.inicio, erro: null } }];"
+        "jsCode": "// Mede a execução e decide o status (sucesso / sem_contexto)\nconst ctx = $('Montar contexto').first().json;\n// Erros de sub-nó (MCP, modelo) às vezes chegam pela saída normal: trata como falha, nunca como resposta vazia.\nif ($json.error || !String($json.output || '').trim()) {\n  const erro = String($json.error?.message || $json.error || 'o agente não gerou resposta').slice(0, 500);\n  return [{ json: { ...ctx, status: 'falha', ferramentas: '', duracao_ms: Date.now() - ctx.inicio, erro,\n    resposta: '⚠️ Não consegui concluir a análise agora. A falha foi registrada para a equipe de TI. Tente de novo em 1 minuto.' } }];\n}\nlet resposta = String($json.output || '').replace(/\\*\\*/g, '').replace(/^#+\\s*/gm, '').trim();\nconst passos = $json.intermediateSteps || [];\n// O n8n prefixa o nome do nó cliente (ex.: Ferramentas_MCP__cliente__listar_incidentes): guarda só a ferramenta.\nconst ferramentas = [...new Set(passos.map(p => String(p.action?.tool || '').replace(/^.*__/, '')).filter(Boolean))];\nconst semBase = /^não há base suficiente/i.test(resposta);\nconst status = (semBase || (ctx.contexto_insuficiente && ferramentas.length === 0)) ? 'sem_contexto' : 'sucesso';\nif (ctx.fontes.length && !semBase) resposta += `\\n\\n📚 Fontes: ${ctx.fontes.join(', ')}`;\nif (ferramentas.length) resposta += `\\n🔧 Ferramentas: ${ferramentas.join(', ')}`;\nreturn [{ json: { ...ctx, resposta: resposta.slice(0, 3800), status, ferramentas: ferramentas.join(', '), duracao_ms: Date.now() - ctx.inicio, erro: null } }];"
       },
       "id": "42585625-b2d2-59cd-8a49-88c56ef2d7f3",
       "name": "Avaliar resposta",
@@ -366,10 +366,11 @@
     {
       "parameters": {
         "chatId": "={{ $('Normalizar entrada').first().json.chat_id }}",
-        "text": "={{ $json.saida }}",
+        "text": "={{ String(($json.saida) ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\\*\\*([^*\\n]+?)\\*\\*/g, '<b>$1</b>') }}",
         "additionalFields": {
           "appendAttribution": false,
-          "disable_web_page_preview": true
+          "disable_web_page_preview": true,
+          "parse_mode": "HTML"
         },
         "replyMarkup": "inlineKeyboard",
         "inlineKeyboard": {
@@ -403,7 +404,10 @@
         2160,
         -180
       ],
-      "onError": "continueRegularOutput"
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
     },
     {
       "parameters": {
@@ -451,10 +455,11 @@
     {
       "parameters": {
         "chatId": "={{ $json.chat_id }}",
-        "text": "={{ $json.texto }}",
+        "text": "={{ String(($json.texto) ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\\*\\*([^*\\n]+?)\\*\\*/g, '<b>$1</b>') }}",
         "additionalFields": {
           "appendAttribution": false,
-          "disable_web_page_preview": true
+          "disable_web_page_preview": true,
+          "parse_mode": "HTML"
         }
       },
       "id": "30e81050-3146-5886-a6fc-b4a5e3d7b3fd",
@@ -465,7 +470,10 @@
         1160,
         300
       ],
-      "onError": "continueRegularOutput"
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
     },
     {
       "parameters": {
@@ -586,7 +594,8 @@
         "text": "Envie uma pergunta com até 1000 caracteres. Use /ajuda para ver exemplos.",
         "additionalFields": {
           "appendAttribution": false,
-          "disable_web_page_preview": true
+          "disable_web_page_preview": true,
+          "parse_mode": "HTML"
         }
       },
       "id": "e43ddb5d-b0b7-5900-b0a7-b119abfca613",
@@ -597,7 +606,10 @@
         1380,
         560
       ],
-      "onError": "continueRegularOutput"
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
     },
     {
       "parameters": {

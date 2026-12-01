@@ -323,7 +323,7 @@
     },
     {
       "parameters": {
-        "modelName": "models/gemini-2.5-flash",
+        "modelName": "models/gemini-3.5-flash-lite",
         "options": {
           "temperature": 0.1,
           "maxOutputTokens": 1500
@@ -428,10 +428,11 @@
     {
       "parameters": {
         "chatId": "={{ $env.TELEGRAM_ADMIN_CHAT_ID }}",
-        "text": "={{ ($json.severidade === 'critica' ? '🔴' : '🟠') }} Incidente #{{ $json.id }} · {{ $json.severidade.toUpperCase() }} · {{ $json.categoria }}\n\n{{ $json.resumo }}\n\nO que fazer:\n{{ $json.recomendacao }}\n\nFontes: {{ $json.fontes || '-' }}\nClassificado por: {{ $json.classificado_por }}\nPergunte ao bot: como resolver o incidente {{ $json.id }}?",
+        "text": "={{ String((($json.severidade === 'critica' ? '🔴' : '🟠')) ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\\*\\*([^*\\n]+?)\\*\\*/g, '<b>$1</b>') }} Incidente #{{ String(($json.id) ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\\*\\*([^*\\n]+?)\\*\\*/g, '<b>$1</b>') }} · {{ String(($json.severidade.toUpperCase()) ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\\*\\*([^*\\n]+?)\\*\\*/g, '<b>$1</b>') }} · {{ String(($json.categoria) ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\\*\\*([^*\\n]+?)\\*\\*/g, '<b>$1</b>') }}\n\n{{ String(($json.resumo) ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\\*\\*([^*\\n]+?)\\*\\*/g, '<b>$1</b>') }}\n\nO que fazer:\n{{ String(($json.recomendacao) ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\\*\\*([^*\\n]+?)\\*\\*/g, '<b>$1</b>') }}\n\nFontes: {{ String(($json.fontes || '-') ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\\*\\*([^*\\n]+?)\\*\\*/g, '<b>$1</b>') }}\nClassificado por: {{ String(($json.classificado_por) ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\\*\\*([^*\\n]+?)\\*\\*/g, '<b>$1</b>') }}\nPergunte ao bot: como resolver o incidente {{ String(($json.id) ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\\*\\*([^*\\n]+?)\\*\\*/g, '<b>$1</b>') }}?",
         "additionalFields": {
           "appendAttribution": false,
-          "disable_web_page_preview": true
+          "disable_web_page_preview": true,
+          "parse_mode": "HTML"
         }
       },
       "id": "bfa1ab27-5ca6-5f34-bab7-b1fc40b9281c",
@@ -442,7 +443,10 @@
         3120,
         40
       ],
-      "onError": "continueRegularOutput"
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
     },
     {
       "parameters": {

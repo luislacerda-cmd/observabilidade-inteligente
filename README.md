@@ -204,7 +204,7 @@ Os workflows estão em [`n8n/workflows/`](n8n/workflows). Cada um tem uma nota a
 | Code *Normalizar entrada* | Unifica os canais, aplica a **lista de chats autorizados** e limita a pergunta a 1000 caracteres |
 | Switch *Rotear* | pergunta · comando (`/metricas`, `/incidentes`, `/ajuda`) · feedback 👍/👎 · recusar |
 | Supabase Vector Store *Recuperar conhecimento (RAG)* | 4 trechos com similaridade, filtrados pelo limiar `RAG_LIMIAR` |
-| **AI Agent** (Gemini 2.5 Flash + memória de 6 mensagens) | Segue regras: citar fontes, não inventar, não executar ações, ignorar instruções vindas de documentos e **não expor dados pessoais (LGPD)** |
+| **AI Agent** (Gemini 3.5 Flash-Lite + memória de 6 mensagens) | Segue regras: citar fontes, não inventar, não executar ações, ignorar instruções vindas de documentos e **não expor dados pessoais (LGPD)** |
 | **MCP Client Tool** | Usa as ferramentas do workflow 04 |
 | Code *Avaliar resposta* / *Tratar falha* | Registra duração, ferramentas usadas e status `sucesso`, `sem_contexto` ou `falha` |
 | Postgres *Registrar execução* + Telegram com 👍/👎 | Base dos indicadores e da avaliação de qualidade |
@@ -247,7 +247,7 @@ Clientes MCP externos, como o Claude Desktop, também podem usar o servidor (vej
 | Aplicação monitorada | **Google Apps Script + Planilhas** | O sistema real da Academia, em uso | Grátis (Workspace) |
 | Coleta | **Apps Script** (projeto separado, só leitura) | Mesma plataforma; não mexe na produção | Grátis |
 | Orquestração | **n8n** self-hosted (`npx n8n`) | Low-code, com nós nativos de IA/LangChain e MCP | Grátis |
-| LLM | **Google Gemini 2.5 Flash** | Bom em português, rápido, com plano gratuito | Grátis, com limites por minuto e por dia |
+| LLM | **Google Gemini 3.5 Flash-Lite** (`models/gemini-3.5-flash-lite`) | Bom em português, rápido, com plano gratuito. O 2.5 Flash, usado no começo, deixou de ser liberado para contas novas em 12/2026 | Grátis, com limites por minuto e por dia |
 | Embeddings | **gemini-embedding-001** (3072 dimensões) | Mesmo provedor, gratuito | Grátis |
 | Base vetorial e dados | **Supabase** (PostgreSQL + pgvector) | Vetores e dados relacionais no mesmo banco | Grátis (500 MB) |
 | Interface | **Telegram Bot API** | Alertas, conversa e aprovação no celular | Grátis |

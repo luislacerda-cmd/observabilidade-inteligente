@@ -25,7 +25,7 @@
       "id": "0a5930df-d9d6-5aed-ba5b-c27a38ac752d",
       "name": "MCP Server",
       "type": "@n8n/n8n-nodes-langchain.mcpTrigger",
-      "typeVersion": 1,
+      "typeVersion": 2,
       "position": [
         300,
         0

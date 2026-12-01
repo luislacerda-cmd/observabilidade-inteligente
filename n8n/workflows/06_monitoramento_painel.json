@@ -92,10 +92,11 @@
     {
       "parameters": {
         "chatId": "={{ $env.TELEGRAM_ADMIN_CHAT_ID }}",
-        "text": "=🛠️ Falha no fluxo de monitoramento (incidente #{{ $json.incidente_id }})\n\nWorkflow: {{ $('Descrever falha').first().json.wf }}\nNó: {{ $('Descrever falha').first().json.no }}\nErro: {{ $('Descrever falha').first().json.msg }}\n\nRepetições do mesmo erro não geram novo alerta.",
+        "text": "=🛠️ Falha no fluxo de monitoramento (incidente #{{ String(($json.incidente_id) ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\\*\\*([^*\\n]+?)\\*\\*/g, '<b>$1</b>') }})\n\nWorkflow: {{ String(($('Descrever falha').first().json.wf) ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\\*\\*([^*\\n]+?)\\*\\*/g, '<b>$1</b>') }}\nNó: {{ String(($('Descrever falha').first().json.no) ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\\*\\*([^*\\n]+?)\\*\\*/g, '<b>$1</b>') }}\nErro: {{ String(($('Descrever falha').first().json.msg) ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\\*\\*([^*\\n]+?)\\*\\*/g, '<b>$1</b>') }}\n\nRepetições do mesmo erro não geram novo alerta.",
         "additionalFields": {
           "appendAttribution": false,
-          "disable_web_page_preview": true
+          "disable_web_page_preview": true,
+          "parse_mode": "HTML"
         }
       },
       "id": "07fe7c88-5cce-5ea4-b612-2b335706629c",
@@ -106,7 +107,10 @@
         880,
         -20
       ],
-      "onError": "continueRegularOutput"
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
     },
     {
       "parameters": {
@@ -224,10 +228,11 @@
     {
       "parameters": {
         "chatId": "={{ $env.TELEGRAM_ADMIN_CHAT_ID }}",
-        "text": "=🔴 Incidente #{{ $json.incidente_id }} · CRÍTICO · disponibilidade\n\n{{ $('Último heartbeat').first().json.ultimo ? 'O Monitor da Academia está sem sinal há ' + $('Último heartbeat').first().json.minutos + ' minutos.' : 'Nenhum heartbeat recebido ainda.' }}\n\nO que fazer:\n1. Abrir o link do agendamento (o app pode estar no ar)\n2. Monitor da Academia > Execuções e Acionadores; rodar instalarMonitor\n3. Conferir n8n, túnel e N8N_WEBHOOK_URL",
+        "text": "=🔴 Incidente #{{ String(($json.incidente_id) ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\\*\\*([^*\\n]+?)\\*\\*/g, '<b>$1</b>') }} · CRÍTICO · disponibilidade\n\n{{ String(($('Último heartbeat').first().json.ultimo ? 'O Monitor da Academia está sem sinal há ' + $('Último heartbeat').first().json.minutos + ' minutos.' : 'Nenhum heartbeat recebido ainda.') ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\\*\\*([^*\\n]+?)\\*\\*/g, '<b>$1</b>') }}\n\nO que fazer:\n1. Abrir o link do agendamento (o app pode estar no ar)\n2. Monitor da Academia &gt; Execuções e Acionadores; rodar instalarMonitor\n3. Conferir n8n, túnel e N8N_WEBHOOK_URL",
         "additionalFields": {
           "appendAttribution": false,
-          "disable_web_page_preview": true
+          "disable_web_page_preview": true,
+          "parse_mode": "HTML"
         }
       },
       "id": "012c29ce-0d23-548e-a1e6-a58ec94a31fb",
@@ -238,7 +243,10 @@
         1100,
         260
       ],
-      "onError": "continueRegularOutput"
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
     },
     {
       "parameters": {
@@ -296,7 +304,7 @@
     },
     {
       "parameters": {
-        "modelName": "models/gemini-2.5-flash",
+        "modelName": "models/gemini-3.5-flash-lite",
         "options": {
           "temperature": 0.3,
           "maxOutputTokens": 1500
@@ -327,10 +335,11 @@
     {
       "parameters": {
         "chatId": "={{ $env.TELEGRAM_ADMIN_CHAT_ID }}",
-        "text": "={{ $json.text.startsWith('📋') ? $json.text : '📋 Boletim diário\\n\\n' + $json.text }}",
+        "text": "={{ String(($json.text.startsWith('📋') ? $json.text : '📋 Boletim diário\\n\\n' + $json.text) ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\\*\\*([^*\\n]+?)\\*\\*/g, '<b>$1</b>') }}",
         "additionalFields": {
           "appendAttribution": false,
-          "disable_web_page_preview": true
+          "disable_web_page_preview": true,
+          "parse_mode": "HTML"
         }
       },
       "id": "3cd5d9ae-28d0-5b8f-b574-42f6a3189f74",
@@ -341,7 +350,10 @@
         880,
         560
       ],
-      "onError": "continueRegularOutput"
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
     },
     {
       "parameters": {

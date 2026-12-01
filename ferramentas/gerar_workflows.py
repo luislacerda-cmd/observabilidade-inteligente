@@ -1,5 +1,5 @@
 # Gera os workflows n8n (JSON importável) do projeto Observabilidade Inteligente.
-import json, uuid, sys, os
+import json, uuid, sys, os, re, html
 
 OUT = sys.argv[1]
 os.makedirs(OUT, exist_ok=True)
@@ -51,7 +51,7 @@ def note(wf, name, text, pos, w=420, h=200, color=7):
 
 def gemini_chat(wf, name, pos, temp=0.2):
     return wf.add(name, LC + 'lmChatGoogleGemini', 1,
-                  {'modelName': 'models/gemini-2.5-flash', 'options': {'temperature': temp, 'maxOutputTokens': 1500}}, pos)
+                  {'modelName': 'models/gemini-3.5-flash-lite', 'options': {'temperature': temp, 'maxOutputTokens': 1500}}, pos)
 
 
 def gemini_emb(wf, name, pos):
@@ -72,12 +72,43 @@ def code(wf, name, js, pos, mode=None, **extra):
     return wf.add(name, B + 'code', 2, p, pos, **extra)
 
 
+def tg_html(text):
+    """Converte o texto da mensagem para parse_mode HTML do Telegram.
+    O padrão do nó é Markdown, que quebra com '_' (ex.: estrutura_invalida) e '*'.
+    Partes fixas são escapadas aqui; cada {{ expressão }} é escapada na hora do envio."""
+    if not text.startswith('='):
+        return html.escape(text, quote=False)
+    partes = re.split(r'(\{\{.*?\}\})', text[1:], flags=re.S)
+    out = []
+    for p in partes:
+        if p.startswith('{{') and p.endswith('}}'):
+            expr = p[2:-2].strip()
+            # escapa < > & e converte **negrito** (comum nas respostas da IA) em <b>
+            out.append("{{ String((" + expr + ") ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')"
+                       + r".replace(/\*\*([^*\n]+?)\*\*/g, '<b>$1</b>') }}")
+        else:
+            out.append(html.escape(p, quote=False))
+    return '=' + ''.join(out)
+
+
+def tg_md(text):
+    """Para o 'enviar e aguardar' (aprovação), que o n8n sempre manda em Markdown legado:
+    escapa _ * ` [ dentro de cada {{ expressão }} (textos vindos da IA ou do banco)."""
+    return re.sub(r'\{\{(.*?)\}\}',
+                  lambda m: "{{ String((" + m.group(1).strip() + r") ?? '').replace(/([_*`\[])/g, '\\$1') }}",
+                  text, flags=re.S)
+
+
 def tg_send(wf, name, chat, text, pos, keyboard=None, **extra):
-    p = {'chatId': chat, 'text': text, 'additionalFields': {'appendAttribution': False, 'disable_web_page_preview': True}}
+    p = {'chatId': chat, 'text': tg_html(text),
+         'additionalFields': {'appendAttribution': False, 'disable_web_page_preview': True, 'parse_mode': 'HTML'}}
     if keyboard:
         p['replyMarkup'] = 'inlineKeyboard'
         p['inlineKeyboard'] = {'rows': [{'row': {'buttons': [
             {'text': t, 'additionalFields': {'callback_data': d}} for t, d in keyboard]}}]}
+    # Falhas de rede momentâneas com o Telegram acontecem: tenta de novo antes de desistir.
+    for k, v in dict(retryOnFail=True, maxTries=3, waitBetweenTries=3000).items():
+        extra.setdefault(k, v)
     return wf.add(name, B + 'telegram', 1.2, p, pos, **extra)
 
 
@@ -439,9 +470,16 @@ w.add('Ferramentas MCP (cliente)', LC + 'mcpClientTool', 1.1, {
     'authentication': 'bearerAuth', 'include': 'all'}, (1340, 160))
 code(w, 'Avaliar resposta', r"""// Mede a execução e decide o status (sucesso / sem_contexto)
 const ctx = $('Montar contexto').first().json;
+// Erros de sub-nó (MCP, modelo) às vezes chegam pela saída normal: trata como falha, nunca como resposta vazia.
+if ($json.error || !String($json.output || '').trim()) {
+  const erro = String($json.error?.message || $json.error || 'o agente não gerou resposta').slice(0, 500);
+  return [{ json: { ...ctx, status: 'falha', ferramentas: '', duracao_ms: Date.now() - ctx.inicio, erro,
+    resposta: '⚠️ Não consegui concluir a análise agora. A falha foi registrada para a equipe de TI. Tente de novo em 1 minuto.' } }];
+}
 let resposta = String($json.output || '').replace(/\*\*/g, '').replace(/^#+\s*/gm, '').trim();
 const passos = $json.intermediateSteps || [];
-const ferramentas = [...new Set(passos.map(p => p.action?.tool).filter(Boolean))];
+// O n8n prefixa o nome do nó cliente (ex.: Ferramentas_MCP__cliente__listar_incidentes): guarda só a ferramenta.
+const ferramentas = [...new Set(passos.map(p => String(p.action?.tool || '').replace(/^.*__/, '')).filter(Boolean))];
 const semBase = /^não há base suficiente/i.test(resposta);
 const status = (semBase || (ctx.contexto_insuficiente && ferramentas.length === 0)) ? 'sem_contexto' : 'sucesso';
 if (ctx.fontes.length && !semBase) resposta += `\n\n📚 Fontes: ${ctx.fontes.join(', ')}`;
@@ -563,7 +601,7 @@ w.save('03_agente_telegram.json')
 # =====================================================================
 w = WF('04 - Servidor MCP da Academia')
 note(w, 'Sobre', '## 04 · Servidor MCP\nPublica as ferramentas da Academia pelo **Model Context Protocol** em `/mcp/academia` (autenticação Bearer).\n\nQuem consome:\n- o **Agente** do workflow 03 (nó MCP Client);\n- qualquer cliente MCP externo, como o **Claude Desktop** (ver README).\n\nLeitura: ocupação/vagas/presença, saúde do app e perfil de uso do mês (API do Monitor da Academia, só dados agregados), incidentes, falhas recorrentes e indicadores (Postgres).\nEscrita: só `solicitar_acao`, que **não executa nada**: abre um pedido de aprovação humana (workflow 05).', (-460, -380), 560, 300, 5)
-w.add('MCP Server', LC + 'mcpTrigger', 1, {'authentication': 'bearerAuth', 'path': 'academia'}, (300, 0), webhookId=str(uuid.uuid5(uuid.NAMESPACE_URL, 'wh-mcp')))
+w.add('MCP Server', LC + 'mcpTrigger', 2, {'authentication': 'bearerAuth', 'path': 'academia'}, (300, 0), webhookId=str(uuid.uuid5(uuid.NAMESPACE_URL, 'wh-mcp')))
 APPS = {'method': 'POST', 'url': '={{ $env.APPS_SCRIPT_URL }}', 'sendBody': True, 'specifyBody': 'json',
         'options': {'timeout': 30000, 'redirect': {'redirect': {'followRedirects': True, 'maxRedirects': 5}}}}
 w.add('consultar_ocupacao', B + 'httpRequestTool', 4.2, {**APPS,
@@ -635,9 +673,10 @@ w.add('Responder 202', B + 'respondToWebhook', 1.1, {'respondWith': 'json',
     'responseBody': "={{ { ok: true, aprovacao_id: $json.id, status: 'pendente', mensagem: 'Pedido #' + $json.id + ' enviado ao responsável. Aguardando aprovação humana no Telegram (expira em 1 hora).' } }}",
     'options': {'responseCode': 202}}, (880, -100))
 w.add('Pedir aprovação no Telegram', B + 'telegram', 1.2, {'operation': 'sendAndWait', 'chatId': ADMIN,
-    'message': "=🛂 Pedido de ação #{{ $('Criar pedido').first().json.id }}\n\nAção: {{ $('Validar ação').first().json.descricao }}\n{{ $('Validar ação').first().json.parametros.incidente_id ? 'Incidente: #' + $('Validar ação').first().json.parametros.incidente_id : '' }}\n{{ $('Validar ação').first().json.parametros.resolucao ? 'Resolução: ' + $('Validar ação').first().json.parametros.resolucao : '' }}\nJustificativa: {{ $('Validar ação').first().json.justificativa || '-' }}\nSolicitado por: {{ $('Validar ação').first().json.solicitado_por }}\n\nNada é executado sem a sua aprovação.",
+    'message': tg_md("=🛂 Pedido de ação #{{ $('Criar pedido').first().json.id }}\n\nAção: {{ $('Validar ação').first().json.descricao }}\n{{ $('Validar ação').first().json.parametros.incidente_id ? 'Incidente: #' + $('Validar ação').first().json.parametros.incidente_id : '' }}\n{{ $('Validar ação').first().json.parametros.resolucao ? 'Resolução: ' + $('Validar ação').first().json.parametros.resolucao : '' }}\nJustificativa: {{ $('Validar ação').first().json.justificativa || '-' }}\nSolicitado por: {{ $('Validar ação').first().json.solicitado_por }}\n\nNada é executado sem a sua aprovação."),
     'approvalOptions': {'values': {'approvalType': 'double', 'approveLabel': '✅ Aprovar', 'disapproveLabel': '❌ Rejeitar'}},
-    'options': {'limitWaitTime': {'values': {'limitType': 'afterTimeInterval', 'resumeAmount': 1, 'resumeUnit': 'hours'}}}}, (1100, -100))
+    'options': {'limitWaitTime': {'values': {'limitType': 'afterTimeInterval', 'resumeAmount': 1, 'resumeUnit': 'hours'}},
+                'appendAttribution': False}}, (1100, -100))
 w.add('Aprovado?', B + 'if', 2, {'conditions': {'options': {'caseSensitive': True, 'typeValidation': 'loose'}, 'conditions': [
     {'leftValue': '={{ $json.data?.approved === true }}', 'rightValue': True, 'operator': {'type': 'boolean', 'operation': 'true', 'singleValue': True}}], 'combinator': 'and'}, 'options': {}}, (1320, -100))
 w.add('Qual ação?', B + 'switch', 3.2, {'rules': {'values': [

@@ -151,7 +151,7 @@
       "parameters": {
         "operation": "sendAndWait",
         "chatId": "={{ $env.TELEGRAM_ADMIN_CHAT_ID }}",
-        "message": "=🛂 Pedido de ação #{{ $('Criar pedido').first().json.id }}\n\nAção: {{ $('Validar ação').first().json.descricao }}\n{{ $('Validar ação').first().json.parametros.incidente_id ? 'Incidente: #' + $('Validar ação').first().json.parametros.incidente_id : '' }}\n{{ $('Validar ação').first().json.parametros.resolucao ? 'Resolução: ' + $('Validar ação').first().json.parametros.resolucao : '' }}\nJustificativa: {{ $('Validar ação').first().json.justificativa || '-' }}\nSolicitado por: {{ $('Validar ação').first().json.solicitado_por }}\n\nNada é executado sem a sua aprovação.",
+        "message": "=🛂 Pedido de ação #{{ String(($('Criar pedido').first().json.id) ?? '').replace(/([_*`\\[])/g, '\\\\$1') }}\n\nAção: {{ String(($('Validar ação').first().json.descricao) ?? '').replace(/([_*`\\[])/g, '\\\\$1') }}\n{{ String(($('Validar ação').first().json.parametros.incidente_id ? 'Incidente: #' + $('Validar ação').first().json.parametros.incidente_id : '') ?? '').replace(/([_*`\\[])/g, '\\\\$1') }}\n{{ String(($('Validar ação').first().json.parametros.resolucao ? 'Resolução: ' + $('Validar ação').first().json.parametros.resolucao : '') ?? '').replace(/([_*`\\[])/g, '\\\\$1') }}\nJustificativa: {{ String(($('Validar ação').first().json.justificativa || '-') ?? '').replace(/([_*`\\[])/g, '\\\\$1') }}\nSolicitado por: {{ String(($('Validar ação').first().json.solicitado_por) ?? '').replace(/([_*`\\[])/g, '\\\\$1') }}\n\nNada é executado sem a sua aprovação.",
         "approvalOptions": {
           "values": {
             "approvalType": "double",
@@ -166,7 +166,8 @@
               "resumeAmount": 1,
               "resumeUnit": "hours"
             }
-          }
+          },
+          "appendAttribution": false
         }
       },
       "id": "11044613-e241-5427-a5b1-0502b8c1daed",
@@ -360,10 +361,11 @@
     {
       "parameters": {
         "chatId": "={{ $env.TELEGRAM_ADMIN_CHAT_ID }}",
-        "text": "={{ { executada: '✅', falhou: '⚠️', rejeitada: '🚫', expirada: '⌛' }[$json.decisao] || 'ℹ️' }} Pedido #{{ $json.aprovacao_id }} ({{ $json.decisao }}): {{ $json.resultado }}",
+        "text": "={{ String(({ executada: '✅', falhou: '⚠️', rejeitada: '🚫', expirada: '⌛' }[$json.decisao] || 'ℹ️') ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\\*\\*([^*\\n]+?)\\*\\*/g, '<b>$1</b>') }} Pedido #{{ String(($json.aprovacao_id) ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\\*\\*([^*\\n]+?)\\*\\*/g, '<b>$1</b>') }} ({{ String(($json.decisao) ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\\*\\*([^*\\n]+?)\\*\\*/g, '<b>$1</b>') }}): {{ String(($json.resultado) ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\\*\\*([^*\\n]+?)\\*\\*/g, '<b>$1</b>') }}",
         "additionalFields": {
           "appendAttribution": false,
-          "disable_web_page_preview": true
+          "disable_web_page_preview": true,
+          "parse_mode": "HTML"
         }
       },
       "id": "e142472e-a795-5374-af92-ea560a46c190",
@@ -374,7 +376,10 @@
         2420,
         -80
       ],
-      "onError": "continueRegularOutput"
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
     }
   ],
   "connections": {
