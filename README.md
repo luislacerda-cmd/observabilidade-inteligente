@@ -85,61 +85,9 @@ Uma camada de observabilidade com **um monitor em Apps Script** e **6 workflows 
 
 ## 3. Arquitetura
 
-```mermaid
-flowchart LR
-  subgraph APP["Aplicação monitorada (em produção, não alterada)"]
-    WA[Web app de agendamento<br/>alunos e colaboradores]
-    PA[Painel Administrativo<br/>coordenação]
-    GS[(Planilha da Academia<br/>Reservas · Presencas · Horarios)]
-    WA --- GS
-    PA --- GS
-  end
+![Arquitetura: monitor, n8n, Supabase, Gemini e Telegram](docs/arquitetura.png)
 
-  MON[Monitor da Academia<br/>Apps Script separado<br/>Monitor.gs]
-  MON -- "sonda HTTP 15 min<br/>(disponibilidade, latência)" --> WA
-  MON -- "leitura 15 min<br/>(regras e dados)" --> GS
-
-  subgraph N8N["n8n (self-hosted)"]
-    W2[02 Coleta e<br/>classificação]
-    W3[03 Agente<br/>investigador]
-    W4[04 Servidor MCP]
-    W5[05 Aprovação<br/>humana]
-    W6[06 Monitoramento<br/>e painel]
-    W1[01 Ingestão RAG]
-  end
-
-  subgraph SB["Supabase (Postgres + pgvector)"]
-    VEC[(documents<br/>embeddings)]
-    INC[(incidentes)]
-    EXE[(execucoes)]
-    APR[(aprovacoes)]
-  end
-
-  KB[/Runbooks .md/] --> W1
-  INC --> W1
-  W1 -- embeddings Gemini --> VEC
-
-  MON -- "heartbeat + eventos<br/>POST /webhook/ocorrencia" --> W2
-  W2 -- busca runbook --> VEC
-  W2 -- classifica / recomenda --> GEM{{Gemini}}
-  W2 --> INC
-  W2 -- alerta alta/crítica --> TG((Telegram))
-
-  TG <-- "perguntas, /metricas, 👍👎" --> W3
-  W3 -- RAG --> VEC
-  W3 -- agente --> GEM
-  W3 -- "MCP client" --> W4
-  W4 -- "consultar_ocupacao, saude" --> MON
-  W4 -- "incidentes, indicadores" --> INC
-  W4 -- solicitar_acao --> W5
-  W5 -- "Aprovar / Rejeitar" --> TG
-  W5 -- "relatório à coordenação<br/>(após aprovação)" --> MON
-  W5 --> APR
-
-  W2 & W3 & W5 --> EXE
-  W6 -- "Error Trigger, heartbeat,<br/>boletim, painel" --> EXE
-  CD[Claude Desktop<br/>ou outro cliente MCP] -. MCP .-> W4
-```
+*Fonte do diagrama (Mermaid): [`docs/arquitetura.mmd`](docs/arquitetura.mmd).*
 
 **Fluxo de ponta a ponta (exemplo):**
 1. A coordenação reduz a `CAPACIDADE` da turma das 7h30 de 14 para 12, mas já havia 14 reservas para amanhã.
