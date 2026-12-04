@@ -2,7 +2,7 @@
 
 **Aluno:** Luis Henrique Lacerda · **RA:** 115120 · **Curso:** Graduação Tecnológica em Inteligência Artificial e Automação Digital
 **Disciplina:** Métricas e Monitoramento de Aplicações Low Code · **Instituição:** UniFECAF · **Data:** dezembro de 2026
-**Repositório:** https://github.com/luislacerda-cmd/observabilidade-inteligente · **Vídeo:** [LINK DO VÍDEO]
+**Repositório:** https://github.com/luislacerda-cmd/observabilidade-inteligente · **Vídeo:** https://youtu.be/D2q44EeQQBk
 
 ## 1. Contextualização do desafio
 

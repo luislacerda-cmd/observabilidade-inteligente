@@ -9,6 +9,8 @@ Protótipo funcional que monitora o **sistema de agendamento da Academia do Col�
 
 Todas as ferramentas têm plano gratuito. O sistema em produção **não foi alterado**: o monitoramento é feito por um projeto Apps Script separado que só lê a planilha.
 
+> **Vídeo pitch (3:49):** https://youtu.be/D2q44EeQQBk
+>
 > Trabalho da disciplina *Métricas e Monitoramento de Aplicações Low Code* (UniFECAF, novembro/2026).
 
 ---
